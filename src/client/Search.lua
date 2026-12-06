@@ -9,6 +9,7 @@ local GuiService = game:GetService("GuiService")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 local Util = require(script.Parent:WaitForChild("Util"))
+local Sfx = require(script.Parent:WaitForChild("Sfx"))
 local new = Util.new
 
 local Search = {}
@@ -84,6 +85,7 @@ function Search.run(ctx)
 	local pointer = camera.ViewportSize / 2
 	local heat = 0
 	local beatPhase = 0
+	local tickT = 0
 	local locked = false
 	local finished = false
 
@@ -139,6 +141,12 @@ function Search.run(ctx)
 			heart.TextSize = 20 + beat * (6 + heat * 14)
 			heart.TextTransparency = 0.6 - heat * 0.6
 			patient:updatePose(dt)
+			-- 가까울수록 똑딱 소리가 빨라짐 (프로토타입: heat > 0.28 부터)
+			tickT = tickT - dt
+			if not locked and heat > 0.28 and tickT <= 0 then
+				Sfx.play("tap", 0.35 + heat * 0.55)
+				tickT = 0.95 - 0.78 * heat
+			end
 		end)
 	)
 

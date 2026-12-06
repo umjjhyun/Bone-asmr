@@ -8,6 +8,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 local Util = require(script.Parent.Parent:WaitForChild("Util"))
+local Sfx = require(script.Parent.Parent:WaitForChild("Sfx"))
 local new = Util.new
 
 local Hold = {}
@@ -112,6 +113,15 @@ function Hold.run(ctx)
 	local tension = 0
 	local locked = false
 	local conns = {}
+	local creak = nil -- 누르는 동안 삐걱 소리
+	local tickT = 0
+
+	local function creakStop()
+		if creak then
+			creak:Destroy()
+			creak = nil
+		end
+	end
 
 	local function screenPoint()
 		local p = camera:WorldToViewportPoint(patient:painPosition())
@@ -133,6 +143,7 @@ function Hold.run(ctx)
 		end
 		holder:Destroy()
 		hud.setStatus(nil)
+		creakStop()
 	end
 
 	local function textPos()
@@ -143,6 +154,8 @@ function Hold.run(ctx)
 		patient:setTheta(math.min(Config.TH0 * 1.2, patient.theta + Config.OVER_PENALTY))
 		stats.hurt = stats.hurt + 1
 		cam.shake(0.9)
+		creakStop()
+		Sfx.play("hurt", 0.9)
 		hud.popText("아야!!", textPos(), Color3.fromRGB(255, 122, 106), 42)
 		hud.flash(0.35, Color3.fromRGB(255, 60, 50))
 		burst(patient:painPosition(), Color3.fromRGB(255, 122, 106), 10)
@@ -156,6 +169,9 @@ function Hold.run(ctx)
 			locked = true
 			patient:setTheta(0)
 			updateStatus()
+			task.delay(0.35, function()
+				Sfx.play("chime", 0.7)
+			end)
 			task.delay(1.3, function()
 				cleanup()
 				ctx.onDone()
@@ -168,19 +184,23 @@ function Hold.run(ctx)
 			return
 		end
 		pressing = false
+		creakStop()
 		local t = tension
 		tension = 0
 		if t < Config.WEAK_MIN then
+			Sfx.play("tap", 0.3)
 			hud.popText("스윽…", textPos(), Color3.fromRGB(207, 216, 224), 26)
 		elseif t < Config.WIN0 then
 			patient:setTheta(math.max(0, patient.theta - Config.SOFT_FIX))
 			stats.soft = stats.soft + 1
+			Sfx.play("pop", 0.8, 0.95 + math.random() * 0.1)
 			cam.shake(0.45)
 			hud.popText(Util.pick({ "톡", "탁", "똑" }), textPos(), Color3.fromRGB(255, 224, 138), 32)
 			burst(patient:painPosition(), Color3.fromRGB(255, 224, 138), 8)
 		elseif t <= Config.WIN1 then
 			patient:setTheta(math.max(0, patient.theta - Config.PERFECT_FIX))
 			stats.perfect = stats.perfect + 1
+			Sfx.crack(1)
 			cam.shake(1.1)
 			hud.flash(0.55)
 			hud.popText(Util.pick({ "뚜둑!", "우드득!", "크드득!", "뚝!" }), textPos(), Color3.new(1, 1, 1), 48)
@@ -196,6 +216,16 @@ function Hold.run(ctx)
 		RunService.RenderStepped:Connect(function(dt)
 			if pressing and not locked then
 				tension = tension + dt * (Config.TENSION_BASE + Config.TENSION_GROW * tension)
+				-- 삐걱: 세게 누를수록 높고 크게 + 똑딱 소리가 빨라짐 (프로토타입과 같은 공식)
+				if creak then
+					creak.PlaybackSpeed = (260 + tension * 1300) / 600
+					creak.Volume = (0.02 + tension * 0.1) * 4
+				end
+				tickT = tickT - dt
+				if tickT <= 0 then
+					Sfx.play("tap", 0.12 + tension * 0.3)
+					tickT = 0.28 - 0.22 * tension
+				end
 				if tension >= 1 then
 					-- 너무 오래 누르면 자동 과압
 					pressing = false
@@ -238,6 +268,10 @@ function Hold.run(ctx)
 			end
 			pressing = true
 			tension = 0
+			tickT = 0
+			creakStop()
+			creak = Sfx.loop("creak", 0.08)
+			creak.PlaybackSpeed = 260 / 600
 		end)
 	)
 	table.insert(

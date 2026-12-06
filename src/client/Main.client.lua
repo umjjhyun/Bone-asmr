@@ -17,6 +17,7 @@ local Title = require(script.Parent:WaitForChild("Title"))
 local CamCtl = require(script.Parent:WaitForChild("CamCtl"))
 local PatientCtl = require(script.Parent:WaitForChild("PatientCtl"))
 local Search = require(script.Parent:WaitForChild("Search"))
+local Sfx = require(script.Parent:WaitForChild("Sfx"))
 
 -- 교정 방식들 (Config.Patients[n].fix 이름 → 모듈)
 local FixMethods = {
@@ -184,6 +185,7 @@ runSearch = function(patient)
 			stats.wrong = stats.wrong + 1
 			total.wrong = total.wrong + 1
 			CamCtl.shake(0.6)
+			Sfx.play("hurt", 0.9)
 			patient:flinch()
 			Hud.showBubble(nil, "아얏! 거긴 아니에요…", "Ouch! Not there…")
 			revertToken = revertToken + 1
@@ -196,6 +198,7 @@ runSearch = function(patient)
 		end,
 		onFound = function(finishSearch)
 			revertToken = revertToken + 1
+			Sfx.play("chime", 0.7)
 			Hud.showBubble(nil, "네, 바로 거기예요!", "Yes, right there!")
 			Hud.setHint("찾았다! 오른쪽 아래 Fix 버튼을 눌러 교정해 봅시다.")
 			Hud.showFixButton(function()
@@ -325,6 +328,7 @@ task.spawn(function()
 	bedPrompt.Enabled = state == "clinic"
 	bedPrompt.Triggered:Connect(function(who)
 		if who == player then
+			Sfx.play("tap", 0.6)
 			startExam()
 		end
 	end)
@@ -351,6 +355,8 @@ end
 
 Title.run(playerGui, ready, function()
 	state = "loading"
+	-- 한의원 배경음 (조용한 룸톤)
+	Sfx.loop("ambient", 0.6)
 	spawnPatients()
 	Hud.fade(1, 0.01)
 	-- 입구 바로 앞에서 시작

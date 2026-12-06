@@ -1,5 +1,5 @@
 <roblox version="4">
-<Item class="Workspace" referent="RBX00000015"><Properties><string name="Name">Workspace</string></Properties></Item>
+<Item class="Workspace" referent="RBX00000016"><Properties><string name="Name">Workspace</string></Properties></Item>
 <Item class="ReplicatedStorage" referent="RBX00000003"><Properties><string name="Name">ReplicatedStorage</string></Properties><Item class="Folder" referent="RBX00000002"><Properties><string name="Name">Shared</string></Properties><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">Config</string><ProtectedString name="Source"><![CDATA[-- 게임 전체에서 쓰는 수치와 데이터 (서버/클라이언트 공용)
 -- 조작 수치는 웹 프로토타입(docs/prototype/index.html)에서 그대로 가져옴
 
@@ -123,6 +123,26 @@ Config.Patients = {
 		joint = { part = "LeftFoot", attachment = "LeftAnkleRigAttachment", motor = "LeftAnkle", axis = "Z" },
 		fix = "hold",
 	},
+}
+
+----------------------------------------------------------------
+-- 효과음 (웹 프로토타입의 Web Audio 소리를 그대로 녹음해서 업로드한 것)
+-- 원본 파일: assets/sfx/*.wav
+----------------------------------------------------------------
+Config.Sounds = {
+	crack = {
+		"rbxassetid://102612082737028",
+		"rbxassetid://113107483088293",
+		"rbxassetid://101899988107492",
+		"rbxassetid://88437508962964",
+	},
+	snap = "rbxassetid://72870938429697",
+	pop = { "rbxassetid://122196859773249", "rbxassetid://75610745376621" },
+	tap = "rbxassetid://89354997389061",
+	hurt = "rbxassetid://70932723479688",
+	chime = "rbxassetid://126009119774046",
+	creak = "rbxassetid://72195084473760",
+	ambient = "rbxassetid://99961399508804",
 }
 
 ----------------------------------------------------------------
@@ -862,7 +882,7 @@ return PatientFactory
 ]]></ProtectedString></Properties></Item>
 </Item>
 </Item>
-<Item class="StarterPlayer" referent="RBX00000014"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX00000013"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX00000012"><Properties><string name="Name">Client</string></Properties><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">CamCtl</string><ProtectedString name="Source"><![CDATA[-- 진찰/교정 때 쓰는 고정 카메라 + 흔들림
+<Item class="StarterPlayer" referent="RBX00000015"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX00000014"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX00000013"><Properties><string name="Name">Client</string></Properties><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">CamCtl</string><ProtectedString name="Source"><![CDATA[-- 진찰/교정 때 쓰는 고정 카메라 + 흔들림
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -968,6 +988,7 @@ return CamCtl
 -- ScreenGui.IgnoreGuiInset = true 이므로 UI 좌표 = 뷰포트(마우스) 좌표
 
 local Util = require(script.Parent:WaitForChild("Util"))
+local Sfx = require(script.Parent:WaitForChild("Sfx"))
 local new = Util.new
 
 local Hud = {}
@@ -1314,6 +1335,7 @@ function Hud.showFixButton(onClick)
 	Hud.hideFixButton()
 	fixButton.Visible = true
 	fixConn = fixButton.Activated:Connect(function()
+		Sfx.play("tap", 0.6)
 		Hud.hideFixButton()
 		onClick()
 	end)
@@ -1518,6 +1540,7 @@ local function button(parent, text, onClick)
 			return
 		end
 		done = true
+		Sfx.play("tap", 0.5)
 		parent:Destroy()
 		onClick()
 	end)
@@ -1565,6 +1588,7 @@ local Title = require(script.Parent:WaitForChild("Title"))
 local CamCtl = require(script.Parent:WaitForChild("CamCtl"))
 local PatientCtl = require(script.Parent:WaitForChild("PatientCtl"))
 local Search = require(script.Parent:WaitForChild("Search"))
+local Sfx = require(script.Parent:WaitForChild("Sfx"))
 
 -- 교정 방식들 (Config.Patients[n].fix 이름 → 모듈)
 local FixMethods = {
@@ -1732,6 +1756,7 @@ runSearch = function(patient)
 			stats.wrong = stats.wrong + 1
 			total.wrong = total.wrong + 1
 			CamCtl.shake(0.6)
+			Sfx.play("hurt", 0.9)
 			patient:flinch()
 			Hud.showBubble(nil, "아얏! 거긴 아니에요…", "Ouch! Not there…")
 			revertToken = revertToken + 1
@@ -1744,6 +1769,7 @@ runSearch = function(patient)
 		end,
 		onFound = function(finishSearch)
 			revertToken = revertToken + 1
+			Sfx.play("chime", 0.7)
 			Hud.showBubble(nil, "네, 바로 거기예요!", "Yes, right there!")
 			Hud.setHint("찾았다! 오른쪽 아래 Fix 버튼을 눌러 교정해 봅시다.")
 			Hud.showFixButton(function()
@@ -1873,6 +1899,7 @@ task.spawn(function()
 	bedPrompt.Enabled = state == "clinic"
 	bedPrompt.Triggered:Connect(function(who)
 		if who == player then
+			Sfx.play("tap", 0.6)
 			startExam()
 		end
 	end)
@@ -1899,6 +1926,8 @@ end
 
 Title.run(playerGui, ready, function()
 	state = "loading"
+	-- 한의원 배경음 (조용한 룸톤)
+	Sfx.loop("ambient", 0.6)
 	spawnPatients()
 	Hud.fade(1, 0.01)
 	-- 입구 바로 앞에서 시작
@@ -2136,6 +2165,7 @@ local GuiService = game:GetService("GuiService")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 local Util = require(script.Parent:WaitForChild("Util"))
+local Sfx = require(script.Parent:WaitForChild("Sfx"))
 local new = Util.new
 
 local Search = {}
@@ -2211,6 +2241,7 @@ function Search.run(ctx)
 	local pointer = camera.ViewportSize / 2
 	local heat = 0
 	local beatPhase = 0
+	local tickT = 0
 	local locked = false
 	local finished = false
 
@@ -2266,6 +2297,12 @@ function Search.run(ctx)
 			heart.TextSize = 20 + beat * (6 + heat * 14)
 			heart.TextTransparency = 0.6 - heat * 0.6
 			patient:updatePose(dt)
+			-- 가까울수록 똑딱 소리가 빨라짐 (프로토타입: heat > 0.28 부터)
+			tickT = tickT - dt
+			if not locked and heat > 0.28 and tickT <= 0 then
+				Sfx.play("tap", 0.35 + heat * 0.55)
+				tickT = 0.95 - 0.78 * heat
+			end
 		end)
 	)
 
@@ -2330,11 +2367,77 @@ end
 
 return Search
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX0000000E"><Properties><string name="Name">Title</string><ProtectedString name="Source"><![CDATA[-- 시작/로딩 화면: 부러진 뼈 두 개 + 스파크, 로딩바, 시작 버튼 → 크랙 연출
+<Item class="ModuleScript" referent="RBX0000000E"><Properties><string name="Name">Sfx</string><ProtectedString name="Source"><![CDATA[-- 효과음 재생 (내 화면에서만 들림)
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SoundService = game:GetService("SoundService")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+
+local Sfx = {}
+
+local group = Instance.new("SoundGroup")
+group.Name = "BoneSfx"
+group.Volume = 1
+group.Parent = SoundService
+
+local function idFor(name)
+	local v = Config.Sounds[name]
+	if type(v) == "table" then
+		return v[math.random(1, #v)]
+	end
+	return v
+end
+
+-- 한 번 재생. volume 0~1, speed 는 피치(1 = 원래)
+function Sfx.play(name, volume, speed)
+	local id = idFor(name)
+	if not id then
+		return
+	end
+	local s = Instance.new("Sound")
+	s.SoundId = id
+	s.Volume = volume or 0.8
+	s.PlaybackSpeed = speed or 1
+	s.SoundGroup = group
+	s.Parent = SoundService
+	s:Play()
+	s.Ended:Connect(function()
+		s:Destroy()
+	end)
+	task.delay(5, function()
+		if s.Parent then
+			s:Destroy()
+		end
+	end)
+	return s
+end
+
+-- 반복 재생용 소리 (삐걱, 배경음). 반환된 Sound 의 Volume/PlaybackSpeed 를 바꿔 쓰고 Stop/Destroy
+function Sfx.loop(name, volume)
+	local s = Instance.new("Sound")
+	s.SoundId = idFor(name)
+	s.Looped = true
+	s.Volume = volume or 0.5
+	s.SoundGroup = group
+	s.Parent = SoundService
+	s:Play()
+	return s
+end
+
+-- 크랙음: 여러 변형 중 하나 + 피치 살짝 랜덤
+function Sfx.crack(power)
+	Sfx.play("crack", 0.9 * (power or 1), 0.94 + math.random() * 0.12)
+end
+
+return Sfx
+]]></ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX0000000F"><Properties><string name="Name">Title</string><ProtectedString name="Source"><![CDATA[-- 시작/로딩 화면: 부러진 뼈 두 개 + 스파크, 로딩바, 시작 버튼 → 크랙 연출
 
 local RunService = game:GetService("RunService")
 
 local Util = require(script.Parent:WaitForChild("Util"))
+local Sfx = require(script.Parent:WaitForChild("Sfx"))
 local new = Util.new
 
 local Title = {}
@@ -2555,6 +2658,7 @@ function Title.run(playerGui, ready, onStart)
 		Util.tween(right, 0.12, { Rotation = 0, Position = UDim2.new(0.5, 102, 0.5, 8) }, Enum.EasingStyle.Back)
 		Util.tween(left, 0.12, { Position = UDim2.new(0.5, -112, 0.5, 8) }, Enum.EasingStyle.Back)
 		task.wait(0.12)
+		Sfx.play("snap", 1)
 		anim:Disconnect()
 		spark.Visible = false
 		local crack = new("TextLabel", {
@@ -2605,7 +2709,7 @@ end
 
 return Title
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX0000000F"><Properties><string name="Name">Util</string><ProtectedString name="Source"><![CDATA[-- 작은 도우미 함수들
+<Item class="ModuleScript" referent="RBX00000010"><Properties><string name="Name">Util</string><ProtectedString name="Source"><![CDATA[-- 작은 도우미 함수들
 
 local TweenService = game:GetService("TweenService")
 
@@ -2681,7 +2785,7 @@ end
 
 return Util
 ]]></ProtectedString></Properties></Item>
-<Item class="Folder" referent="RBX00000011"><Properties><string name="Name">fix</string></Properties><Item class="ModuleScript" referent="RBX00000010"><Properties><string name="Name">Hold</string><ProtectedString name="Source"><![CDATA[-- 교정 방식 "hold": 꾹 눌러 압력을 모으고 초록 구간에서 놓기
+<Item class="Folder" referent="RBX00000012"><Properties><string name="Name">fix</string></Properties><Item class="ModuleScript" referent="RBX00000011"><Properties><string name="Name">Hold</string><ProtectedString name="Source"><![CDATA[-- 교정 방식 "hold": 꾹 눌러 압력을 모으고 초록 구간에서 놓기
 -- 부위/환자마다 다른 방식을 만들고 싶으면 이 파일을 복사해서
 -- 같은 형태(Method.run(ctx))로 만들고 Config.Patients[n].fix 에 이름을 적으면 됨
 
@@ -2691,6 +2795,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 local Util = require(script.Parent.Parent:WaitForChild("Util"))
+local Sfx = require(script.Parent.Parent:WaitForChild("Sfx"))
 local new = Util.new
 
 local Hold = {}
@@ -2795,6 +2900,15 @@ function Hold.run(ctx)
 	local tension = 0
 	local locked = false
 	local conns = {}
+	local creak = nil -- 누르는 동안 삐걱 소리
+	local tickT = 0
+
+	local function creakStop()
+		if creak then
+			creak:Destroy()
+			creak = nil
+		end
+	end
 
 	local function screenPoint()
 		local p = camera:WorldToViewportPoint(patient:painPosition())
@@ -2816,6 +2930,7 @@ function Hold.run(ctx)
 		end
 		holder:Destroy()
 		hud.setStatus(nil)
+		creakStop()
 	end
 
 	local function textPos()
@@ -2826,6 +2941,8 @@ function Hold.run(ctx)
 		patient:setTheta(math.min(Config.TH0 * 1.2, patient.theta + Config.OVER_PENALTY))
 		stats.hurt = stats.hurt + 1
 		cam.shake(0.9)
+		creakStop()
+		Sfx.play("hurt", 0.9)
 		hud.popText("아야!!", textPos(), Color3.fromRGB(255, 122, 106), 42)
 		hud.flash(0.35, Color3.fromRGB(255, 60, 50))
 		burst(patient:painPosition(), Color3.fromRGB(255, 122, 106), 10)
@@ -2839,6 +2956,9 @@ function Hold.run(ctx)
 			locked = true
 			patient:setTheta(0)
 			updateStatus()
+			task.delay(0.35, function()
+				Sfx.play("chime", 0.7)
+			end)
 			task.delay(1.3, function()
 				cleanup()
 				ctx.onDone()
@@ -2851,19 +2971,23 @@ function Hold.run(ctx)
 			return
 		end
 		pressing = false
+		creakStop()
 		local t = tension
 		tension = 0
 		if t < Config.WEAK_MIN then
+			Sfx.play("tap", 0.3)
 			hud.popText("스윽…", textPos(), Color3.fromRGB(207, 216, 224), 26)
 		elseif t < Config.WIN0 then
 			patient:setTheta(math.max(0, patient.theta - Config.SOFT_FIX))
 			stats.soft = stats.soft + 1
+			Sfx.play("pop", 0.8, 0.95 + math.random() * 0.1)
 			cam.shake(0.45)
 			hud.popText(Util.pick({ "톡", "탁", "똑" }), textPos(), Color3.fromRGB(255, 224, 138), 32)
 			burst(patient:painPosition(), Color3.fromRGB(255, 224, 138), 8)
 		elseif t <= Config.WIN1 then
 			patient:setTheta(math.max(0, patient.theta - Config.PERFECT_FIX))
 			stats.perfect = stats.perfect + 1
+			Sfx.crack(1)
 			cam.shake(1.1)
 			hud.flash(0.55)
 			hud.popText(Util.pick({ "뚜둑!", "우드득!", "크드득!", "뚝!" }), textPos(), Color3.new(1, 1, 1), 48)
@@ -2879,6 +3003,16 @@ function Hold.run(ctx)
 		RunService.RenderStepped:Connect(function(dt)
 			if pressing and not locked then
 				tension = tension + dt * (Config.TENSION_BASE + Config.TENSION_GROW * tension)
+				-- 삐걱: 세게 누를수록 높고 크게 + 똑딱 소리가 빨라짐 (프로토타입과 같은 공식)
+				if creak then
+					creak.PlaybackSpeed = (260 + tension * 1300) / 600
+					creak.Volume = (0.02 + tension * 0.1) * 4
+				end
+				tickT = tickT - dt
+				if tickT <= 0 then
+					Sfx.play("tap", 0.12 + tension * 0.3)
+					tickT = 0.28 - 0.22 * tension
+				end
 				if tension >= 1 then
 					-- 너무 오래 누르면 자동 과압
 					pressing = false
@@ -2921,6 +3055,10 @@ function Hold.run(ctx)
 			end
 			pressing = true
 			tension = 0
+			tickT = 0
+			creakStop()
+			creak = Sfx.loop("creak", 0.08)
+			creak.PlaybackSpeed = 260 / 600
 		end)
 	)
 	table.insert(

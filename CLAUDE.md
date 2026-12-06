@@ -42,7 +42,8 @@
 ## 사용자가 정한 것 (2026-12)
 - 3D 1인칭으로 만든다. 프로토타입과 똑같지 않아도 비슷하면 됨
 - 오른쪽 게이지는 필수 아님 (지금은 하단에 '뼈 틀어짐/정렬 %' 텍스트만)
-- 스케치의 「소리」는 소리가 난다는 뜻일 뿐. 사운드는 나중에
+- 스케치의 「소리」는 소리가 난다는 뜻일 뿐 (파형 UI 불필요)
+- 효과음: 프로토타입 Web Audio 소리를 `tools/render_sfx.js`(Playwright)로 WAV 렌더 → `assets/sfx/` → Open Cloud 로 업로드, ID 는 Config.Sounds. 재생은 src/client/Sfx.lua
 - 교정 방식은 부위/환자마다 다르게 할 예정 → src/client/fix/ 에 방식별 모듈 추가, Config.Patients[n].fix 로 선택. 지금은 hold 하나
 - 1인용부터. 나중에 여러 명도 가능하게 (환자는 각 클라이언트에만 복제되는 구조라 서로 겹치지 않음)
 
@@ -50,7 +51,7 @@
 - `default.project.json` Rojo 프로젝트. `python3 tools/build_place.py` → `BoneASMR.rbxlx` (Rojo 없이 스튜디오에서 바로 열기용, src 수정 후 다시 빌드)
 - `src/shared/Config.lua` 수치, 환자 데이터, 맵 배치
 - `src/server/` 맵 생성(MapBuilder), 환자 R15 템플릿(PatientFactory), 기록 저장(Main)
-- `src/client/` 게임 흐름(Main), UI(Hud), 타이틀(Title), 카메라(CamCtl), 환자 제어(PatientCtl), 아픈 곳 찾기(Search), 교정 방식(fix/)
+- `src/client/` 효과음(Sfx), 게임 흐름(Main), UI(Hud), 타이틀(Title), 카메라(CamCtl), 환자 제어(PatientCtl), 아픈 곳 찾기(Search), 교정 방식(fix/)
 - 문법은 Lua 5.1 호환으로만 작성 (타입 표기, +=, continue 안 씀) → luaparse 로 검사 가능
 
 ## 작업 규칙

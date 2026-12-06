@@ -3,6 +3,7 @@
 local RunService = game:GetService("RunService")
 
 local Util = require(script.Parent:WaitForChild("Util"))
+local Sfx = require(script.Parent:WaitForChild("Sfx"))
 local new = Util.new
 
 local Title = {}
@@ -223,6 +224,7 @@ function Title.run(playerGui, ready, onStart)
 		Util.tween(right, 0.12, { Rotation = 0, Position = UDim2.new(0.5, 102, 0.5, 8) }, Enum.EasingStyle.Back)
 		Util.tween(left, 0.12, { Position = UDim2.new(0.5, -112, 0.5, 8) }, Enum.EasingStyle.Back)
 		task.wait(0.12)
+		Sfx.play("snap", 1)
 		anim:Disconnect()
 		spark.Visible = false
 		local crack = new("TextLabel", {

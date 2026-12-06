@@ -2,6 +2,7 @@
 -- ScreenGui.IgnoreGuiInset = true 이므로 UI 좌표 = 뷰포트(마우스) 좌표
 
 local Util = require(script.Parent:WaitForChild("Util"))
+local Sfx = require(script.Parent:WaitForChild("Sfx"))
 local new = Util.new
 
 local Hud = {}
@@ -348,6 +349,7 @@ function Hud.showFixButton(onClick)
 	Hud.hideFixButton()
 	fixButton.Visible = true
 	fixConn = fixButton.Activated:Connect(function()
+		Sfx.play("tap", 0.6)
 		Hud.hideFixButton()
 		onClick()
 	end)
@@ -552,6 +554,7 @@ local function button(parent, text, onClick)
 			return
 		end
 		done = true
+		Sfx.play("tap", 0.5)
 		parent:Destroy()
 		onClick()
 	end)
