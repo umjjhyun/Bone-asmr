@@ -110,7 +110,7 @@ end
 -- 진찰 → 아픈 곳 찾기 → 교정
 ----------------------------------------------------------------
 local stats = nil
-local startFix, showResult
+local startFix, showResult, setupExam, runSearch
 
 local function startExam()
 	if state ~= "clinic" then
@@ -128,6 +128,23 @@ local function startExam()
 	stats = { perfect = 0, soft = 0, hurt = 0, wrong = 0 }
 
 	Hud.fade(1, 0.35)
+	-- 준비 중 오류가 나도 화면이 검게 멈추지 않도록 보호
+	local ok, err = xpcall(function()
+		setupExam(patient)
+	end, debug.traceback)
+	if not ok then
+		Hud.showError("진찰 준비 중 오류:\n" .. tostring(err))
+		CamCtl.exit()
+		Hud.fade(0, 0.35)
+		state = "clinic"
+		enterClinic()
+		return
+	end
+	Hud.fade(0, 0.35)
+	runSearch(patient)
+end
+
+setupExam = function(patient)
 	-- 의사는 침대 옆에, 환자는 침대 위로
 	local char = character()
 	char:PivotTo(L.doctorSpot)
@@ -147,8 +164,10 @@ local function startExam()
 	Hud.setQueue("환자 " .. cur .. " / " .. N .. " · " .. data.who)
 	Hud.setHint("돋보기를 움직여 아픈 곳을 찾으세요 — 가까울수록 붉게 달아올라요. 찾았다 싶으면 클릭!")
 	Hud.showBubble(data.who, data.ko, data.en)
-	Hud.fade(0, 0.35)
+end
 
+runSearch = function(patient)
+	local data = patient.data
 	local revertToken = 0
 	Search.run({
 		hud = Hud,
@@ -173,7 +192,12 @@ local function startExam()
 			Hud.setHint("찾았다! 오른쪽 아래 Fix 버튼을 눌러 교정해 봅시다.")
 			Hud.showFixButton(function()
 				finishSearch()
-				startFix(patient)
+				local ok, err = xpcall(function()
+					startFix(patient)
+				end, debug.traceback)
+				if not ok then
+					Hud.showError("교정 시작 중 오류:\n" .. tostring(err))
+				end
 			end)
 		end,
 	})

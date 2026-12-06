@@ -12,8 +12,8 @@ local MapBuilder = {}
 local WOOD = Color3.fromRGB(150, 104, 66)
 local WOOD_DARK = Color3.fromRGB(98, 64, 40)
 local WOOD_LIGHT = Color3.fromRGB(196, 150, 104)
-local WALL = Color3.fromRGB(239, 228, 206)
-local WALL_OUT = Color3.fromRGB(214, 199, 174)
+local WALL = Color3.fromRGB(214, 198, 172)
+local WALL_OUT = Color3.fromRGB(196, 180, 156)
 local MINT = Color3.fromRGB(170, 214, 196)
 
 local function part(parent, props)
@@ -62,20 +62,21 @@ local function surfaceText(p, face, text, color, bg, font)
 end
 
 local function lamp(parent, x, z)
-	local y = 16 - 0.4
+	local y = 16 - 0.25
 	local p = part(parent, {
 		Name = "Lamp",
-		Size = Vector3.new(4, 0.3, 4),
+		Size = Vector3.new(3, 0.2, 3),
 		Position = Vector3.new(x, y, z),
-		Color = Color3.fromRGB(255, 246, 225),
-		Material = Enum.Material.Neon,
+		Color = Color3.fromRGB(240, 232, 214),
+		Material = Enum.Material.SmoothPlastic,
 		CastShadow = false,
 	})
+	-- 눈부심 줄이기: 약한 빛, 그림자 없음
 	local light = Instance.new("PointLight")
-	light.Range = 26
-	light.Brightness = 1.1
-	light.Color = Color3.fromRGB(255, 232, 196)
-	light.Shadows = true
+	light.Range = 20
+	light.Brightness = 0.4
+	light.Color = Color3.fromRGB(255, 236, 205)
+	light.Shadows = false
 	light.Parent = p
 end
 
@@ -356,9 +357,9 @@ function MapBuilder.build()
 	building.Name = "Building"
 	building.Parent = root
 	block(building, "Floor", Vector3.new(60, f, 50), 0, 0, -15, WOOD, Enum.Material.WoodPlanks)
-	block(building, "WallBack", Vector3.new(62, 16, 1), 0, 0, -40.5, WALL)
-	block(building, "WallLeft", Vector3.new(1, 16, 50), -30.5, 0, -15, WALL)
-	block(building, "WallRight", Vector3.new(1, 16, 50), 30.5, 0, -15, WALL)
+	block(building, "WallBack", Vector3.new(62, 16, 1), 0, 0, -40.5, WALL, Enum.Material.Plaster)
+	block(building, "WallLeft", Vector3.new(1, 16, 50), -30.5, 0, -15, WALL, Enum.Material.Plaster)
+	block(building, "WallRight", Vector3.new(1, 16, 50), 30.5, 0, -15, WALL, Enum.Material.Plaster)
 	block(building, "WallFrontL", Vector3.new(26.5, 16, 1), -17.25, 0, 10.5, WALL_OUT)
 	block(building, "WallFrontR", Vector3.new(26.5, 16, 1), 17.25, 0, 10.5, WALL_OUT)
 	block(building, "Lintel", Vector3.new(8, 6, 1), 0, 10, 10.5, WALL_OUT)
@@ -452,11 +453,23 @@ function MapBuilder.build()
 	-- 조명
 	----------------------------------------------------------------
 	Lighting.ClockTime = 14.5
-	Lighting.Brightness = 2
-	Lighting.Ambient = Color3.fromRGB(95, 85, 75)
-	Lighting.OutdoorAmbient = Color3.fromRGB(140, 130, 120)
-	Lighting.EnvironmentDiffuseScale = 0.6
-	Lighting.EnvironmentSpecularScale = 0.3
+	Lighting.Brightness = 1.2
+	Lighting.Ambient = Color3.fromRGB(70, 62, 55)
+	Lighting.OutdoorAmbient = Color3.fromRGB(110, 105, 100)
+	Lighting.EnvironmentDiffuseScale = 0.3
+	Lighting.EnvironmentSpecularScale = 0.05
+	Lighting.ExposureCompensation = -0.5
+	-- 실내 벽이 하얗게 날아가지 않도록 블룸 약하게
+	for _, e in ipairs(Lighting:GetChildren()) do
+		if e:IsA("BloomEffect") then
+			e:Destroy()
+		end
+	end
+	local bloom = Instance.new("BloomEffect")
+	bloom.Intensity = 0.15
+	bloom.Size = 12
+	bloom.Threshold = 1.5
+	bloom.Parent = Lighting
 
 	return root
 end

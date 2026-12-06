@@ -211,6 +211,44 @@ function Hud.init(playerGui)
 	return gui
 end
 
+-- 오류를 화면에 표시 (모바일에서도 캡처해서 보낼 수 있게)
+local errorLabel = nil
+function Hud.showError(text)
+	warn("[BoneASMR] " .. text)
+	if errorLabel then
+		errorLabel:Destroy()
+	end
+	errorLabel = new("TextLabel", {
+		Name = "Error",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 110),
+		Size = UDim2.new(0.8, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundColor3 = Color3.fromRGB(60, 10, 10),
+		BackgroundTransparency = 0.1,
+		TextColor3 = Color3.fromRGB(255, 200, 200),
+		Font = Enum.Font.Code,
+		TextSize = 14,
+		TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = text,
+		ZIndex = 60,
+		Parent = gui,
+	}, { Util.corner(8), new("UIPadding", {
+		PaddingLeft = UDim.new(0, 10),
+		PaddingRight = UDim.new(0, 10),
+		PaddingTop = UDim.new(0, 8),
+		PaddingBottom = UDim.new(0, 8),
+	}) })
+	local me = errorLabel
+	task.delay(20, function()
+		if errorLabel == me then
+			errorLabel:Destroy()
+			errorLabel = nil
+		end
+	end)
+end
+
 function Hud.gui()
 	return gui
 end
@@ -297,8 +335,11 @@ end
 ----------------------------------------------------------------
 -- 검게 덮기(alpha=1) / 걷기(alpha=0). 끝날 때까지 기다림
 function Hud.fade(alpha, time)
-	local tw = Util.tween(fadeFrame, time or 0.35, { BackgroundTransparency = 1 - alpha }, Enum.EasingStyle.Sine)
-	tw.Completed:Wait()
+	time = time or 0.35
+	Util.tween(fadeFrame, time, { BackgroundTransparency = 1 - alpha }, Enum.EasingStyle.Sine)
+	-- Completed 이벤트 대신 시간으로 기다려서 어떤 경우에도 멈추지 않게
+	task.wait(time + 0.05)
+	fadeFrame.BackgroundTransparency = 1 - alpha
 end
 
 function Hud.flash(strength, color)
