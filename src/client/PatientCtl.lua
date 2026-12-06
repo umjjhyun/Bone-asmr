@@ -11,6 +11,11 @@ PatientCtl.__index = PatientCtl
 
 local folder = nil
 
+-- 의사가 맡은 한의원 배치 (멀티: 한의원이 3곳)
+function PatientCtl.setLayout(layout)
+	L = layout
+end
+
 local function standHeight(model)
 	local hum = model:FindFirstChildOfClass("Humanoid")
 	local root = model:FindFirstChild("HumanoidRootPart")
@@ -94,6 +99,32 @@ function PatientCtl.spawn(index)
 	return self
 end
 
+-- 진짜 플레이어 캐릭터를 환자로 다루기 (서버가 이미 침대에 눕혀 둠)
+function PatientCtl.fromCharacter(char, data)
+	local self = setmetatable({}, PatientCtl)
+	self.isPlayer = true
+	self.data = data
+	self.model = char
+	self.root = char:FindFirstChild("HumanoidRootPart")
+	self.humanoid = char:FindFirstChildOfClass("Humanoid")
+	self.theta = 0
+	self.shownTheta = 0
+	self.moveToken = 0
+	local j = data.joint
+	local part = char:FindFirstChild(j.part)
+	self.painPart = part
+	self.painAttachment = part and part:FindFirstChild(j.attachment)
+	self.motor = PatientCtl.findMotor(char, part, j.motor)
+	if self.motor then
+		pcall(function()
+			-- 서버가 비틀기 전 모양을 OrigC0 로 남겨 둠
+			self.motorC0 = self.motor:GetAttribute("OrigC0") or self.motor.C0
+		end)
+		self.motorC0 = self.motorC0 or CFrame.new()
+	end
+	return self
+end
+
 -- 줄 선 위치 (서 있는 자세, 침대 쪽을 봄)
 function PatientCtl:standAt(pos)
 	local p = pos + Vector3.new(0, self.height, 0)
@@ -128,6 +159,9 @@ end
 
 -- 침대에 눕히기: 얼굴은 위(+y), 머리는 베개 쪽(+x)
 function PatientCtl:layOnBed()
+	if self.isPlayer then
+		return
+	end
 	self.moveToken = self.moveToken + 1
 	local c = L.bedCenter
 	local top = c.Y + L.bedSize.Y
@@ -186,6 +220,9 @@ end
 
 -- 아파서 움찔
 function PatientCtl:flinch()
+	if self.isPlayer then
+		return
+	end
 	local base = self.model:GetPivot()
 	task.spawn(function()
 		for i = 1, 6 do
@@ -199,6 +236,9 @@ end
 
 function PatientCtl:destroy()
 	self.moveToken = self.moveToken + 1
+	if self.isPlayer then
+		return
+	end
 	if self.model then
 		self.model:Destroy()
 	end

@@ -48,6 +48,11 @@
 - 앞으로 키캡 환자, 왁뿌볼 환자, 버터슬랑이 환자 등 수집 욕구 생기는 환자 추가 예정 → Config.Patients 에 id/bones 추가
 - 교정은 부위마다 다른 타이밍 미니게임 (src/client/fix/, Config.Patients[n].fix): 무릎 reflex(가로 바 중앙에 망치), 어깨 swing(망치가 뼈에 닿는 순간), 목 dial(도는 바늘이 초록 칸에), 허리 hold(꾹 누르기), 발목 beat(줄어드는 링 리듬). 판정/뼈소리/수집/상태는 fix/Common.lua 공통
 - 1인용부터. 나중에 여러 명도 가능하게 (환자는 각 클라이언트에만 복제되는 구조라 서로 겹치지 않음)
+- 멀티(2026-12): 서버 최대 15명(서버 크기는 Creator Dashboard 에서 직접 설정, API 키 권한 없음). 타이틀 뒤 역할 선택(src/client/RoleSelect.lua)
+  - 의사 최대 3명(Config.MAX_DOCTORS), 한의원 3곳 Clinic1~3 (Config.clinicOffset/clinicLayout, x 간격 90). 의사마다 자기 한의원에 NPC 환자 5명 + 다친 플레이어 환자 우선 진찰
+  - 환자: src/client/PatientMode.lua. 마을(Town)의 숨은 위험 8종(Config.Hazards, 서버 src/server/Hazards.lua 가 물체+거리 판정) → 다치면 관절 C0 비틀기(OrigC0 속성 저장)+느리게 → 아무 한의원 침대 [E] 치료 받기 → 의사가 치료(TreatFx 로 뼈소리 중계) 또는 의사 없음/30초 지나면 셀프 교정 → Healed
+  - 도감 탭: 🩺 의사 도감(NPC 5 + 치료한 플레이어 환자 hazard_xxx) / 🤕 환자 도감(다친 방법 8 + 내 뼈소리). 저장: collection / hazards / pbook
+  - 원격: ChooseRole, RequestBed, StartTreat, DoctorBusy, TreatFx, TreatDone, Notify(서버→클라: Injured/OnBed/DoctorStarted/SelfTreat/TreatFx/Healed/PatientWaiting/PatientLeft)
 
 ## 코드 구조
 - `default.project.json` Rojo 프로젝트. `python3 tools/build_place.py` → `BoneASMR.rbxlx` (Rojo 없이 스튜디오에서 바로 열기용, src 수정 후 다시 빌드)

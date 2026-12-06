@@ -254,4 +254,218 @@ Config.Layout = {
 	spawn = Vector3.new(0, FLOOR, 32),
 }
 
+----------------------------------------------------------------
+-- 멀티플레이: 한의원 3곳 (의사 1명당 1곳), 나머지는 환자
+----------------------------------------------------------------
+Config.MAX_DOCTORS = 3
+Config.CLINIC_COUNT = 3
+Config.TownSpawn = Vector3.new(0, 3, 88) -- 환자가 시작하는 곳 (공원)
+Config.SELF_TREAT_WAIT = 30 -- 의사가 이 시간 안에 진료를 안 시작하면 원장님(NPC) 안내로 직접 치료
+
+-- i 번 한의원의 위치 (2번이 가운데, 원래 좌표)
+function Config.clinicOffset(i)
+	return Vector3.new((i - 2) * 90, 0, 0)
+end
+
+-- i 번 한의원 기준으로 옮긴 배치표
+function Config.clinicLayout(i)
+	local o = Config.clinicOffset(i)
+	local b = Config.Layout
+	local q = {}
+	for k, v in ipairs(b.queue) do
+		q[k] = v + o
+	end
+	return {
+		index = i,
+		floorY = b.floorY,
+		bedCenter = b.bedCenter + o,
+		bedSize = b.bedSize,
+		doctorSpot = b.doctorSpot + o,
+		queue = q,
+		examCameraPos = b.examCameraPos + o,
+		examCameraFocus = b.examCameraFocus + o,
+		titleCameraPos = b.titleCameraPos,
+		titleCameraFocus = b.titleCameraFocus,
+		spawn = b.spawn + o,
+	}
+end
+
+-- 침대에 누운 자세 (HumanoidRootPart 기준). 얼굴은 위, 머리는 베개(+x) 쪽
+function Config.lyingCFrame(layout)
+	local c = layout.bedCenter
+	local pos = Vector3.new(c.X + 0.4, c.Y + layout.bedSize.Y + 0.55, c.Z)
+	return CFrame.lookAt(pos, pos + Vector3.new(0, 1, 0), Vector3.new(1, 0, 0))
+end
+
+-- 관절 틀어짐 회전 (서버/클라이언트가 같은 모양을 쓰도록)
+function Config.twist(axis, deg)
+	local r = math.rad(deg * 1.6)
+	if axis == "X" then
+		return CFrame.Angles(r, 0, 0)
+	elseif axis == "Y" then
+		return CFrame.Angles(0, r, 0)
+	end
+	return CFrame.Angles(0, 0, r)
+end
+
+----------------------------------------------------------------
+-- 관절(부위)별 정보: 아픈 곳, 틀어지는 관절, 교정 미니게임
+----------------------------------------------------------------
+Config.Joints = {
+	knee = {
+		name = "무릎 · Knee",
+		part = "LeftLowerLeg",
+		attachment = "LeftKneeRigAttachment",
+		motor = "LeftKnee",
+		axis = "X",
+		fix = "reflex",
+	},
+	shoulder = {
+		name = "어깨 · Shoulder",
+		part = "LeftUpperArm",
+		attachment = "LeftShoulderRigAttachment",
+		motor = "LeftShoulder",
+		axis = "Z",
+		fix = "swing",
+	},
+	neck = { name = "목 · Neck", part = "Head", attachment = "NeckRigAttachment", motor = "Neck", axis = "Y", fix = "dial" },
+	back = {
+		name = "허리 · Lower back",
+		part = "UpperTorso",
+		attachment = "WaistRigAttachment",
+		motor = "Waist",
+		axis = "Z",
+		fix = "hold",
+	},
+	ankle = {
+		name = "발목 · Ankle",
+		part = "LeftFoot",
+		attachment = "LeftAnkleRigAttachment",
+		motor = "LeftAnkle",
+		axis = "Z",
+		fix = "beat",
+	},
+}
+
+----------------------------------------------------------------
+-- 마을에 숨은 위험 8가지 (환자 전용). 닿으면 다치고 뼈가 뒤틀림 → 한의원에서 치료
+-- 서버 Hazards.lua 가 실제 물체와 판정을 만듦. pos 는 대략적인 위치
+----------------------------------------------------------------
+Config.Hazards = {
+	{
+		id = "bike",
+		icon = "🚲",
+		name = "자전거 탄 행인",
+		how = "인도를 달리는 자전거와 쾅! 부딪혔다",
+		joint = "knee",
+		bones = { "udu", "kkudeuk", "ttuk" },
+		ko = "자전거에 치여서 무릎이 시큰거려요…",
+		en = "A bike crashed into my knee.",
+	},
+	{
+		id = "curb",
+		icon = "🧱",
+		name = "튀어나온 보도블럭",
+		how = "살짝 튀어나온 보도블럭에 걸려 발목을 삐끗!",
+		joint = "ankle",
+		bones = { "ttak", "udeuk", "udeudeuk" },
+		ko = "보도블럭에 걸려서 발목을 삐었어요.",
+		en = "I tripped on a curb and twisted my ankle.",
+	},
+	{
+		id = "banana",
+		icon = "🍌",
+		name = "바나나 껍질",
+		how = "공원 길에 떨어진 바나나 껍질에 미끄러져 엉덩방아!",
+		joint = "back",
+		bones = { "ppudeuk", "ugeujeok", "kkudeuk" },
+		ko = "바나나 껍질 밟고 넘어져서 허리가…",
+		en = "I slipped on a banana peel. My back!",
+	},
+	{
+		id = "manhole",
+		icon = "🕳",
+		name = "열린 맨홀",
+		how = "뚜껑이 열린 맨홀에 한쪽 다리가 쑥!",
+		joint = "knee",
+		bones = { "kkudeuk", "udu", "ppudeuk" },
+		ko = "맨홀에 빠져서 무릎을 찧었어요.",
+		en = "I fell into a manhole and banged my knee.",
+	},
+	{
+		id = "sign",
+		icon = "🪧",
+		name = "낮게 걸린 간판",
+		how = "골목에 낮게 걸린 간판에 머리를 꽝!",
+		joint = "neck",
+		bones = { "ttak", "udu", "udeuk" },
+		ko = "간판에 머리 박아서 목이 안 돌아가요.",
+		en = "I hit my head on a sign. My neck is stuck.",
+	},
+	{
+		id = "ice",
+		icon = "🧊",
+		name = "빙판길",
+		how = "그늘진 빙판길에서 미끄러져 어깨로 착지!",
+		joint = "shoulder",
+		bones = { "udeudeuk", "ugeujeok", "ttuk" },
+		ko = "빙판에 미끄러져서 어깨가 안 올라가요.",
+		en = "I slipped on ice and landed on my shoulder.",
+	},
+	{
+		id = "ball",
+		icon = "⚽",
+		name = "날아온 축구공",
+		how = "공원에서 날아온 축구공에 목이 휙!",
+		joint = "neck",
+		bones = { "ttuk", "ttak", "udeuk" },
+		ko = "축구공에 맞아서 목이 뻣뻣해요.",
+		en = "A soccer ball hit me. My neck is stiff.",
+	},
+	{
+		id = "box",
+		icon = "📦",
+		name = "무거운 택배 상자",
+		how = "엄청 무거운 택배 상자를 번쩍 들다가 허리가 삐끗!",
+		joint = "back",
+		bones = { "ppudeuk", "ugeujeok", "udeudeuk" },
+		ko = "택배 상자 들다가 허리를 삐끗했어요.",
+		en = "I hurt my back lifting a heavy box.",
+	},
+}
+Config.HazardById = {}
+for i, h in ipairs(Config.Hazards) do
+	h.index = i
+	Config.HazardById[h.id] = h
+end
+
+-- 도감 id "hazard_bike" → 위험 데이터 (bones 가 있어서 soundsForPatient 에 그대로 씀)
+function Config.hazardPatient(pid)
+	if type(pid) == "string" and string.sub(pid, 1, 7) == "hazard_" then
+		return Config.HazardById[string.sub(pid, 8)]
+	end
+	return nil
+end
+
+-- 다친 플레이어를 "환자 데이터"로 (의사의 진찰/교정 화면에서 NPC 환자와 똑같이 쓰기 위해)
+function Config.injuryPatientData(hazardId, displayName)
+	local h = Config.HazardById[hazardId]
+	if not h then
+		return nil
+	end
+	local j = Config.Joints[h.joint]
+	return {
+		id = "hazard_" .. h.id,
+		who = displayName .. " (" .. h.name .. ")",
+		ko = h.ko,
+		en = h.en,
+		part = j.name,
+		done = "고마워요 선생님! 다시 걸을 수 있어요!",
+		joint = j,
+		fix = j.fix,
+		bones = h.bones,
+		hazard = h.id,
+	}
+end
+
 return Config

@@ -153,6 +153,7 @@ function Common:perfect(label)
 	local bone = pool[math.random(1, #pool)]
 	Sfx.play(bone.id, 1, 0.97 + math.random() * 0.06)
 	stats.collected[bone.key] = true
+	self.lastKey = bone.key
 	self.cam.shake(1.1)
 	self.hud.flash(0.55)
 	self.hud.popText(Config.BoneKindName[bone.kind] .. "!", self:textPos(), Color3.new(1, 1, 1), 48)
@@ -192,7 +193,9 @@ function Common:hurt(text)
 	self.hud.flash(0.35, Color3.fromRGB(255, 60, 50))
 	Common.burst(p:painPosition(), Color3.fromRGB(255, 122, 106), 10)
 	p:flinch()
-	self.ctx.onHurt()
+	if self.ctx.onHurt then
+		self.ctx.onHurt()
+	end
 end
 
 -- q: "perfect" | "soft" | "weak" | "hurt" | "miss"
@@ -200,6 +203,7 @@ function Common:judge(q, label)
 	if self.locked then
 		return
 	end
+	self.lastKey = nil
 	if q == "perfect" then
 		self:perfect(label)
 	elseif q == "soft" then
@@ -211,6 +215,10 @@ function Common:judge(q, label)
 		self.hud.popText("놓침!", self:textPos(), Color3.fromRGB(200, 200, 210), 26)
 	else
 		self:weak()
+	end
+	-- 멀티: 다른 플레이어(누운 환자)에게 같은 효과를 보내기 위해
+	if self.ctx.onFx then
+		pcall(self.ctx.onFx, q, self.lastKey, self.patient.theta)
 	end
 	self:checkDone()
 end

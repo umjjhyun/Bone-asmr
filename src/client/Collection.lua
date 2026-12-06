@@ -21,7 +21,12 @@ local PAPER = Color3.fromRGB(250, 243, 226)
 
 local gui, bookButton, countLabel, panel, grid, titleLabel
 local enabled = false
-local data = {} -- [patientId] = { [soundKey] = true }
+local data = {} -- 의사 도감: [patientId] = { [soundKey] = true } (hazard_xxx 는 플레이어 환자)
+local found = {} -- 환자 도감: [hazardId] = true (다쳐 본 위험)
+local pbook = {} -- 환자 도감: [hazardId] = { [soundKey] = true } (내 몸에서 난 뼈소리)
+local role = "doctor"
+local tab = "doctor"
+local tabButtons = {}
 local spinConn = nil
 local spinModels = {}
 
@@ -42,9 +47,35 @@ local function collectedPatients()
 	return n
 end
 
+local function foundCount()
+	local n = 0
+	for _, h in ipairs(Config.Hazards) do
+		if found[h.id] then
+			n = n + 1
+		end
+	end
+	return n
+end
+
+function Collection.foundCount()
+	return foundCount()
+end
+
 local function updateCount()
 	if countLabel then
-		countLabel.Text = collectedPatients() .. "/" .. #Config.Patients
+		if role == "patient" then
+			countLabel.Text = foundCount() .. "/" .. #Config.Hazards
+		else
+			countLabel.Text = collectedPatients() .. "/" .. #Config.Patients
+		end
+	end
+end
+
+local function copySounds(dst, src)
+	for key, v in pairs(src) do
+		if v and Config.BoneSoundByKey[key] then
+			dst[key] = true
+		end
 	end
 end
 
@@ -58,13 +89,26 @@ function Collection.load()
 		return fn:InvokeServer()
 	end)
 	if ok and type(saved) == "table" then
-		for pid, sounds in pairs(saved) do
-			if Config.PatientById[pid] and type(sounds) == "table" then
-				data[pid] = data[pid] or {}
-				for key, v in pairs(sounds) do
-					if v and Config.BoneSoundByKey[key] then
-						data[pid][key] = true
-					end
+		if type(saved.doctor) == "table" then
+			for pid, sounds in pairs(saved.doctor) do
+				if (Config.PatientById[pid] or Config.hazardPatient(pid)) and type(sounds) == "table" then
+					data[pid] = data[pid] or {}
+					copySounds(data[pid], sounds)
+				end
+			end
+		end
+		if type(saved.found) == "table" then
+			for hid, v in pairs(saved.found) do
+				if v and Config.HazardById[hid] then
+					found[hid] = true
+				end
+			end
+		end
+		if type(saved.pbook) == "table" then
+			for hid, sounds in pairs(saved.pbook) do
+				if Config.HazardById[hid] and type(sounds) == "table" then
+					pbook[hid] = pbook[hid] or {}
+					copySounds(pbook[hid], sounds)
 				end
 			end
 		end
@@ -90,6 +134,28 @@ function Collection.add(patientId, keys)
 		r.Collect:FireServer(patientId, list)
 	end
 	return fresh
+end
+
+-- 환자 도감에 기록 (서버도 따로 저장함). 새로 얻은 소리 개수를 돌려줌
+function Collection.addPatient(hazardId, keys)
+	local isNew = not found[hazardId]
+	found[hazardId] = true
+	pbook[hazardId] = pbook[hazardId] or {}
+	local fresh = 0
+	for _, key in ipairs(keys or {}) do
+		if Config.BoneSoundByKey[key] and not pbook[hazardId][key] then
+			fresh = fresh + 1
+			pbook[hazardId][key] = true
+		end
+	end
+	updateCount()
+	return fresh, isNew
+end
+
+function Collection.setRole(r)
+	role = r
+	tab = r
+	updateCount()
 end
 
 ----------------------------------------------------------------
@@ -347,6 +413,112 @@ local function card(patient)
 	return f
 end
 
+-- 위험요소 카드 (환자 도감 / 의사 도감의 플레이어 환자)
+-- got: 모은 소리 { [key] = true } 또는 nil, isFound: 알아냈는지
+local function hazardCard(h, got, isFound)
+	local all = Config.soundsForPatient(h)
+	local j = Config.Joints[h.joint]
+	local f = new("Frame", {
+		BackgroundColor3 = Color3.fromRGB(255, 252, 244),
+		ZIndex = 22,
+	}, {
+		Util.corner(12),
+		Util.stroke(isFound and Color3.fromRGB(190, 150, 90) or Color3.fromRGB(180, 170, 160), 2),
+		new("UIPadding", {
+			PaddingLeft = UDim.new(0, 8),
+			PaddingRight = UDim.new(0, 8),
+			PaddingTop = UDim.new(0, 8),
+			PaddingBottom = UDim.new(0, 8),
+		}),
+	})
+	local icon = new("TextLabel", {
+		Size = UDim2.new(1, 0, 0, 78),
+		BackgroundColor3 = isFound and Color3.fromRGB(255, 236, 206) or Color3.fromRGB(70, 66, 62),
+		Text = isFound and h.icon or "❓",
+		TextSize = 46,
+		ZIndex = 23,
+		Parent = f,
+	}, { Util.corner(10), new("UIScale", { Scale = 1 }) })
+	new("TextLabel", {
+		Position = UDim2.new(0, 0, 0, 82),
+		Size = UDim2.new(1, 0, 0, 18),
+		BackgroundTransparency = 1,
+		Text = isFound and h.name or ("??? · " .. j.name),
+		Font = FONT,
+		TextSize = 13,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextColor3 = Color3.fromRGB(60, 40, 30),
+		ZIndex = 23,
+		Parent = f,
+	})
+	new("TextLabel", {
+		Position = UDim2.new(0, 0, 0, 100),
+		Size = UDim2.new(1, 0, 0, 30),
+		BackgroundTransparency = 1,
+		Text = isFound and h.how or "마을 어딘가에 숨어 있어요",
+		Font = Enum.Font.Gotham,
+		TextSize = 10,
+		TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		TextColor3 = Color3.fromRGB(120, 100, 84),
+		ZIndex = 23,
+		Parent = f,
+	})
+	local count = 0
+	if got then
+		for _ in pairs(got) do
+			count = count + 1
+		end
+	end
+	new("TextLabel", {
+		Position = UDim2.new(0, 0, 0, 131),
+		Size = UDim2.new(1, 0, 0, 14),
+		BackgroundTransparency = 1,
+		Text = j.name .. " · 뼈소리 " .. count .. "/" .. #all,
+		Font = Enum.Font.Gotham,
+		TextSize = 10,
+		TextColor3 = Color3.fromRGB(140, 120, 100),
+		ZIndex = 23,
+		Parent = f,
+	})
+	local chips = new("Frame", {
+		Position = UDim2.new(0, 0, 0, 148),
+		Size = UDim2.new(1, 0, 1, -148),
+		BackgroundTransparency = 1,
+		ZIndex = 23,
+		Parent = f,
+	}, {
+		new("UIGridLayout", {
+			CellSize = UDim2.new(0.5, -3, 0, 22),
+			CellPadding = UDim2.fromOffset(4, 3),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
+	})
+	for i, snd in ipairs(all) do
+		local have = got and got[snd.key]
+		local b = new("TextButton", {
+			LayoutOrder = i,
+			BackgroundColor3 = have and Color3.fromRGB(255, 226, 150) or Color3.fromRGB(225, 220, 212),
+			Text = have and (Config.BoneKindName[snd.kind] .. " " .. string.sub(snd.key, -1)) or "🔒",
+			Font = FONT,
+			TextSize = 11,
+			TextColor3 = have and Color3.fromRGB(90, 50, 20) or Color3.fromRGB(150, 140, 130),
+			AutoButtonColor = have and true or false,
+			ZIndex = 24,
+			Parent = chips,
+		}, { Util.corner(8) })
+		if have then
+			b.Activated:Connect(function()
+				Sfx.play(snd.id, 1, 0.97 + math.random() * 0.06)
+				local sc = icon:FindFirstChildOfClass("UIScale")
+				sc.Scale = 1.15
+				Util.tween(sc, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
+			end)
+		end
+	end
+	return f
+end
+
 local function buildPanel()
 	panel = new("TextButton", {
 		Name = "BookPanel",
@@ -401,9 +573,28 @@ local function buildPanel()
 		Sfx.play("tap", 0.5)
 		Collection.close()
 	end)
+	-- 인덱스 탭: 의사 도감 / 환자 도감
+	for k, info in ipairs({ { "doctor", "🩺 의사 도감" }, { "patient", "🤕 환자 도감" } }) do
+		local b = new("TextButton", {
+			Position = UDim2.new(0, 16 + (k - 1) * 150, 0, 48),
+			Size = UDim2.fromOffset(142, 30),
+			BackgroundColor3 = COVER,
+			Text = info[2],
+			Font = FONT,
+			TextSize = 14,
+			TextColor3 = Color3.new(1, 1, 1),
+			ZIndex = 23,
+			Parent = page,
+		}, { Util.corner(10) })
+		tabButtons[info[1]] = b
+		b.Activated:Connect(function()
+			tab = info[1]
+			Collection.open()
+		end)
+	end
 	grid = new("ScrollingFrame", {
-		Position = UDim2.new(0, 14, 0, 52),
-		Size = UDim2.new(1, -28, 1, -64),
+		Position = UDim2.new(0, 14, 0, 86),
+		Size = UDim2.new(1, -28, 1, -98),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ScrollBarThickness = 6,
@@ -430,12 +621,32 @@ function Collection.open()
 		end
 	end
 	spinModels = {}
-	for i, p in ipairs(Config.Patients) do
-		local c = card(p)
-		c.LayoutOrder = i
-		c.Parent = grid
+	for name, b in pairs(tabButtons) do
+		b.BackgroundColor3 = name == tab and COVER or Color3.fromRGB(200, 180, 160)
+		b.TextColor3 = name == tab and Color3.new(1, 1, 1) or COVER_DARK
 	end
-	titleLabel.Text = "🦴 뼈소리 도감   " .. collectedPatients() .. " / " .. #Config.Patients .. "명"
+	if tab == "patient" then
+		for i, h in ipairs(Config.Hazards) do
+			local c = hazardCard(h, pbook[h.id], found[h.id] == true)
+			c.LayoutOrder = i
+			c.Parent = grid
+		end
+		titleLabel.Text = "🤕 환자 도감 · 다친 방법   " .. foundCount() .. " / " .. #Config.Hazards
+	else
+		for i, p in ipairs(Config.Patients) do
+			local c = card(p)
+			c.LayoutOrder = i
+			c.Parent = grid
+		end
+		-- 플레이어 환자 (치료해 준 다친 사람들)
+		for i, h in ipairs(Config.Hazards) do
+			local got = data["hazard_" .. h.id]
+			local c = hazardCard(h, got, got ~= nil)
+			c.LayoutOrder = 100 + i
+			c.Parent = grid
+		end
+		titleLabel.Text = "🩺 의사 도감 · 치료한 환자   " .. collectedPatients() .. " / " .. #Config.Patients .. "명"
+	end
 	panel.Visible = true
 	Sfx.play("tap", 0.5)
 	if spinConn then

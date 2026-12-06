@@ -296,59 +296,12 @@ local function poster(parent, text, sub, x, y, z, ry)
 	s.Parent = sg
 end
 
-function MapBuilder.build()
-	local old = workspace:FindFirstChild("Clinic")
-	if old then
-		old:Destroy()
-	end
+-- 건물/실내를 원점에 만든 뒤 i 번 한의원 자리로 옮긴다
+local function buildClinic(i)
 	local root = Instance.new("Folder")
-	root.Name = "Clinic"
-	root.Parent = workspace
-
+	root.Name = "Clinic" .. i
+	root:SetAttribute("Index", i)
 	local f = L.floorY
-
-	----------------------------------------------------------------
-	-- 바깥: 땅, 길, 나무
-	----------------------------------------------------------------
-	part(root, {
-		Name = "Ground",
-		Size = Vector3.new(400, 1, 400),
-		Position = Vector3.new(0, -0.5, 0),
-		Color = Color3.fromRGB(110, 150, 90),
-		Material = Enum.Material.Grass,
-	})
-	part(root, {
-		Name = "Road",
-		Size = Vector3.new(400, 0.1, 14),
-		Position = Vector3.new(0, 0.05, 50),
-		Color = Color3.fromRGB(70, 72, 78),
-		Material = Enum.Material.Asphalt,
-	})
-	part(root, {
-		Name = "Path",
-		Size = Vector3.new(8, 0.1, 33),
-		Position = Vector3.new(0, 0.1, 27),
-		Color = Color3.fromRGB(200, 190, 170),
-		Material = Enum.Material.Slate,
-	})
-	for _, pos in ipairs({ { -40, 20 }, { 40, 18 }, { -45, -20 }, { 45, -30 }, { -28, 30 }, { 30, 32 } }) do
-		tree(root, pos[1], pos[2])
-	end
-
-	local spawn = Instance.new("SpawnLocation")
-	spawn.Name = "Spawn"
-	spawn.Anchored = true
-	spawn.Size = Vector3.new(6, 0.2, 6)
-	spawn.Position = L.spawn
-	spawn.Transparency = 1
-	spawn.CanCollide = false
-	spawn.Neutral = true
-	spawn.Duration = 0
-	spawn.Parent = root
-	local decal = spawn:FindFirstChildOfClass("Decal")
-	if decal then
-		decal:Destroy()
-	end
 
 	----------------------------------------------------------------
 	-- 건물 (x -30..30, z -40..10, 높이 16)
@@ -384,14 +337,16 @@ function MapBuilder.build()
 	-- 안쪽 벽 아래 나무 몰딩
 	block(building, "Wainscot", Vector3.new(60, 3, 0.3), 0, f, -39.85, WOOD, Enum.Material.Wood)
 
-	----------------------------------------------------------------
 	-- 간판 「한의원」 + 십자
-	----------------------------------------------------------------
 	local sign = block(building, "Sign", Vector3.new(22, 4.2, 0.8), 0, 10.8, 11.4, Color3.fromRGB(40, 60, 52))
-	surfaceText(sign, Enum.NormalId.Back, "한 의 원", Color3.fromRGB(255, 244, 214))
-	local crossBox = block(building, "CrossBox", Vector3.new(5, 5, 0.8), 0, 16.6, 11.4, Color3.fromRGB(250, 250, 250))
+	surfaceText(sign, Enum.NormalId.Back, "한 의 원 " .. i .. "호점", Color3.fromRGB(255, 244, 214))
+	block(building, "CrossBox", Vector3.new(5, 5, 0.8), 0, 16.6, 11.4, Color3.fromRGB(250, 250, 250))
 	block(building, "CrossV", Vector3.new(1.3, 4, 0.3), 0, 17.1, 11.9, Color3.fromRGB(210, 40, 40), Enum.Material.Neon)
 	block(building, "CrossH", Vector3.new(4, 1.3, 0.3), 0, 18.45, 11.9, Color3.fromRGB(210, 40, 40), Enum.Material.Neon)
+	-- 원장 이름판 (서버가 의사 이름으로 바꿈)
+	local board = block(building, "DoctorBoard", Vector3.new(10, 1.6, 0.4), 11, 7.6, 11.2, Color3.fromRGB(250, 246, 236))
+	local boardText = surfaceText(board, Enum.NormalId.Back, "원장님 (NPC)", Color3.fromRGB(60, 40, 30))
+	boardText.Name = "DoctorName"
 
 	----------------------------------------------------------------
 	-- 실내
@@ -401,10 +356,20 @@ function MapBuilder.build()
 	interior.Parent = root
 
 	herbCabinet(interior)
-	treatmentBed(interior)
+	local bed = treatmentBed(interior)
+	-- 환자 플레이어용: 다쳤을 때 침대에 눕기
+	local treat = Instance.new("ProximityPrompt")
+	treat.Name = "TreatPrompt"
+	treat.ActionText = "치료 받기"
+	treat.ObjectText = "진료 침대"
+	treat.KeyboardKeyCode = Enum.KeyCode.E
+	treat.HoldDuration = 0
+	treat.MaxActivationDistance = 12
+	treat.RequiresLineOfSight = false
+	treat.Parent = bed.Mattress
 
 	-- 접수 데스크
-	local desk = block(interior, "Desk", Vector3.new(10, 3.6, 3), -16, f, 1, WOOD, Enum.Material.Wood)
+	block(interior, "Desk", Vector3.new(10, 3.6, 3), -16, f, 1, WOOD, Enum.Material.Wood)
 	block(interior, "DeskTop", Vector3.new(10.6, 0.3, 3.6), -16, f + 3.6, 1, WOOD_LIGHT, Enum.Material.Wood)
 	local deskSign = part(interior, {
 		Name = "DeskSign",
@@ -415,16 +380,16 @@ function MapBuilder.build()
 	surfaceText(deskSign, Enum.NormalId.Back, "접 수", Color3.fromRGB(90, 50, 30))
 
 	-- 대기 의자 (줄 옆)
-	for i = 0, 3 do
-		local z = -12 + i * 3.2
+	for k = 0, 3 do
+		local z = -12 + k * 3.2
 		block(interior, "Seat", Vector3.new(2.4, 1.8, 2.4), 27.5, f, z, Color3.fromRGB(120, 160, 150))
 		block(interior, "SeatBack", Vector3.new(0.5, 2.4, 2.4), 28.9, f + 1.8, z, Color3.fromRGB(100, 140, 130))
 	end
 
 	-- 바닥에 줄 서는 자리 표시
-	for i, pos in ipairs(L.queue) do
-		local mark = part(interior, {
-			Name = "QueueMark" .. i,
+	for k, pos in ipairs(L.queue) do
+		part(interior, {
+			Name = "QueueMark" .. k,
 			Size = Vector3.new(2.6, 0.05, 2.6),
 			Position = pos + Vector3.new(0, 0.03, 0),
 			Color = Color3.fromRGB(230, 200, 120),
@@ -449,6 +414,136 @@ function MapBuilder.build()
 		end
 	end
 
+	-- 입구 앞 길 (인도까지)
+	part(root, {
+		Name = "Path",
+		Size = Vector3.new(8, 0.1, 28),
+		Position = Vector3.new(0, 0.1, 24),
+		Color = Color3.fromRGB(200, 190, 170),
+		Material = Enum.Material.Slate,
+	})
+
+	-- i 번 자리로 옮기기
+	local offset = Config.clinicOffset(i)
+	for _, d in ipairs(root:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.CFrame = d.CFrame + offset
+		end
+	end
+	root.Parent = workspace
+	return root
+end
+
+-- 마을: 땅, 차도, 인도, 공원, 나무, 시작 지점
+local function buildTown()
+	local root = Instance.new("Folder")
+	root.Name = "Town"
+	part(root, {
+		Name = "Ground",
+		Size = Vector3.new(520, 1, 420),
+		Position = Vector3.new(0, -0.5, 30),
+		Color = Color3.fromRGB(110, 150, 90),
+		Material = Enum.Material.Grass,
+	})
+	part(root, {
+		Name = "Road",
+		Size = Vector3.new(520, 0.1, 14),
+		Position = Vector3.new(0, 0.05, 50),
+		Color = Color3.fromRGB(70, 72, 78),
+		Material = Enum.Material.Asphalt,
+	})
+	-- 차선
+	for x = -250, 250, 12 do
+		part(root, {
+			Name = "Lane",
+			Size = Vector3.new(5, 0.05, 0.4),
+			Position = Vector3.new(x, 0.12, 50),
+			Color = Color3.fromRGB(240, 220, 120),
+			CanCollide = false,
+			CastShadow = false,
+		})
+	end
+	-- 인도 두 줄 (한의원 쪽 z 37..43, 공원 쪽 z 57..63)
+	for _, z in ipairs({ 40, 60 }) do
+		part(root, {
+			Name = "Sidewalk",
+			Size = Vector3.new(520, 0.3, 6),
+			Position = Vector3.new(0, 0.15, z),
+			Color = Color3.fromRGB(176, 168, 160),
+			Material = Enum.Material.Brick,
+		})
+	end
+	-- 공원 산책길
+	part(root, {
+		Name = "ParkPath",
+		Size = Vector3.new(6, 0.12, 60),
+		Position = Vector3.new(0, 0.06, 92),
+		Color = Color3.fromRGB(205, 190, 160),
+		Material = Enum.Material.Ground,
+	})
+	part(root, {
+		Name = "ParkPath",
+		Size = Vector3.new(160, 0.12, 6),
+		Position = Vector3.new(0, 0.06, 80),
+		Color = Color3.fromRGB(205, 190, 160),
+		Material = Enum.Material.Ground,
+	})
+	-- 벤치
+	for _, x in ipairs({ -20, -40, 40 }) do
+		block(root, "Bench", Vector3.new(5, 1.6, 1.8), x, 0, 85, WOOD, Enum.Material.Wood)
+		block(root, "BenchBack", Vector3.new(5, 1.6, 0.3), x, 1.6, 85.9, WOOD_DARK, Enum.Material.Wood)
+	end
+	-- 나무 (한의원 사이, 공원)
+	for _, pos in ipairs({
+		{ -45, 20 },
+		{ 45, 18 },
+		{ -45, -20 },
+		{ 45, -30 },
+		{ -135, 20 },
+		{ 135, 18 },
+		{ -60, 105 },
+		{ -30, 120 },
+		{ 45, 110 },
+		{ 70, 90 },
+		{ -90, 95 },
+		{ 100, 120 },
+		{ -120, 130 },
+		{ 20, 135 },
+	}) do
+		tree(root, pos[1], pos[2])
+	end
+
+	local spawn = Instance.new("SpawnLocation")
+	spawn.Name = "Spawn"
+	spawn.Anchored = true
+	spawn.Size = Vector3.new(6, 0.2, 6)
+	spawn.Position = Config.TownSpawn - Vector3.new(0, 2.8, 0)
+	spawn.Transparency = 1
+	spawn.CanCollide = false
+	spawn.Neutral = true
+	spawn.Duration = 0
+	spawn.Parent = root
+	local decal = spawn:FindFirstChildOfClass("Decal")
+	if decal then
+		decal:Destroy()
+	end
+	root.Parent = workspace
+	return root
+end
+
+function MapBuilder.build()
+	for _, name in ipairs({ "Clinic", "Town", "Clinic1", "Clinic2", "Clinic3" }) do
+		local old = workspace:FindFirstChild(name)
+		if old then
+			old:Destroy()
+		end
+	end
+	buildTown()
+	local clinics = {}
+	for i = 1, Config.CLINIC_COUNT do
+		clinics[i] = buildClinic(i)
+	end
+
 	----------------------------------------------------------------
 	-- 조명
 	----------------------------------------------------------------
@@ -471,7 +566,12 @@ function MapBuilder.build()
 	bloom.Threshold = 1.5
 	bloom.Parent = Lighting
 
-	return root
+	return clinics
 end
+
+-- 위험요소 만들 때 같이 쓰는 도우미
+MapBuilder.part = part
+MapBuilder.block = block
+MapBuilder.surfaceText = surfaceText
 
 return MapBuilder

@@ -73,7 +73,12 @@ function CamCtl.shake(amount)
 	shake = math.max(shake, amount)
 end
 
--- 1인칭으로 돌아가기
+-- 기본 카메라로 돌아가기 (의사는 1인칭, 환자는 3인칭)
+local exitMode = Enum.CameraMode.LockFirstPerson
+function CamCtl.setDefaultMode(mode)
+	exitMode = mode
+end
+
 function CamCtl.exit()
 	active = false
 	if conn then
@@ -91,7 +96,10 @@ function CamCtl.exit()
 			camera.CameraSubject = hum
 		end
 	end
-	player.CameraMode = Enum.CameraMode.LockFirstPerson
+	player.CameraMode = exitMode
+	if exitMode == Enum.CameraMode.Classic then
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+	end
 end
 
 function CamCtl.isActive()
