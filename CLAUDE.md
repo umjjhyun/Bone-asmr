@@ -43,7 +43,7 @@
 - 3D 1인칭으로 만든다. 프로토타입과 똑같지 않아도 비슷하면 됨
 - 오른쪽 게이지는 필수 아님 (지금은 하단에 '뼈 틀어짐/정렬 %' 텍스트만)
 - 스케치의 「소리」는 소리가 난다는 뜻일 뿐 (파형 UI 불필요)
-- 효과음: 프로토타입 Web Audio 소리를 `tools/render_sfx.js`(Playwright)로 WAV 렌더 → `assets/sfx/` → Open Cloud 로 업로드, ID 는 Config.Sounds. 재생은 src/client/Sfx.lua
+- 효과음: 프로토타입 Web Audio 소리를 `tools/render_sfx.js`(Playwright)로 WAV 렌더 → `assets/sfx/` → Open Cloud 로 업로드 → asset-permissions-api 로 게임(Universe 3345358655)에 Use 권한 부여(안 하면 AssetFetchStatus.Failure) → ID 는 Config.Sounds. 재생은 src/client/Sfx.lua
 - 교정 방식은 부위/환자마다 다르게 할 예정 → src/client/fix/ 에 방식별 모듈 추가, Config.Patients[n].fix 로 선택. 지금은 hold 하나
 - 1인용부터. 나중에 여러 명도 가능하게 (환자는 각 클라이언트에만 복제되는 구조라 서로 겹치지 않음)
 
