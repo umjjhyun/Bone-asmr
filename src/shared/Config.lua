@@ -46,8 +46,9 @@ end
 -- id:    도감 저장용 고유 이름 (바꾸면 저장된 수집 기록과 연결이 끊김)
 -- bones: 이 환자에게서 나오는 뼈소리 종류 (Config.BoneKinds). 완벽한 교정 때 이 중 하나가 나고 도감에 수집됨
 --        나중에 키캡 환자, 왁뿌볼 환자 등도 여기 한 칸 추가 + 새 소리 종류를 BoneKinds 에 추가하면 됨
--- fix:   교정 방식. 지금은 "hold"(꾹 눌렀다 떼기) 하나뿐.
---        나중에 부위/환자마다 다른 방식을 src/client/fix/ 에 추가하면 됨
+-- fix:   교정 미니게임 (src/client/fix/): reflex 반사망치 바 / swing 망치 내려치기 / dial 목 돌리기 다이얼 /
+--        hold 꾹 누르기 / beat 리듬 링. 판정·뼈소리·수집은 fix/Common.lua 공통
+--        새 미니게임은 fix/ 에 모듈(title, hint, run(ctx)) 추가 → Main 의 FixMethods 에 등록
 ----------------------------------------------------------------
 local function rgb(hex)
 	return Color3.fromHex(hex)
@@ -67,7 +68,7 @@ Config.Patients = {
 		pants = rgb("#3a4252"),
 		hair = rgb("#2b2622"),
 		joint = { part = "LeftLowerLeg", attachment = "LeftKneeRigAttachment", motor = "LeftKnee", axis = "X" },
-		fix = "hold",
+		fix = "reflex",
 	},
 	{
 		id = "office",
@@ -87,7 +88,7 @@ Config.Patients = {
 			motor = "LeftShoulder",
 			axis = "Z",
 		},
-		fix = "hold",
+		fix = "swing",
 	},
 	{
 		id = "student",
@@ -102,7 +103,7 @@ Config.Patients = {
 		pants = rgb("#3d4a5c"),
 		hair = rgb("#3a2a1c"),
 		joint = { part = "Head", attachment = "NeckRigAttachment", motor = "Neck", axis = "Y" },
-		fix = "hold",
+		fix = "dial",
 	},
 	{
 		id = "mover",
@@ -132,7 +133,7 @@ Config.Patients = {
 		pants = rgb("#2f4f7a"),
 		hair = rgb("#17130f"),
 		joint = { part = "LeftFoot", attachment = "LeftAnkleRigAttachment", motor = "LeftAnkle", axis = "Z" },
-		fix = "hold",
+		fix = "beat",
 	},
 }
 

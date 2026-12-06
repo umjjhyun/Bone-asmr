@@ -21,8 +21,13 @@ local Sfx = require(script.Parent:WaitForChild("Sfx"))
 local Collection = require(script.Parent:WaitForChild("Collection"))
 
 -- 교정 방식들 (Config.Patients[n].fix 이름 → 모듈)
+local fixFolder = script.Parent:WaitForChild("fix")
 local FixMethods = {
-	hold = require(script.Parent:WaitForChild("fix"):WaitForChild("Hold")),
+	hold = require(fixFolder:WaitForChild("Hold")), -- 허리: 꾹 누르기
+	reflex = require(fixFolder:WaitForChild("Reflex")), -- 무릎: 반사망치 바
+	swing = require(fixFolder:WaitForChild("Swing")), -- 어깨: 망치 내려치기
+	dial = require(fixFolder:WaitForChild("Dial")), -- 목: 목 돌리기 다이얼
+	beat = require(fixFolder:WaitForChild("Beat")), -- 발목: 리듬 링
 }
 
 -- 기본 이동 조작 켜고 끄기
@@ -220,14 +225,14 @@ end
 startFix = function(patient)
 	state = "fix"
 	local data = patient.data
-	Hud.setChip("STEP 2 · FIX · " .. data.part, Color3.fromRGB(46, 110, 86))
-	Hud.setHint("마우스(화면)를 꾹 눌러 압력을 모으고, 초록 구간에서 놓으세요")
+	local method = FixMethods[data.fix] or FixMethods.hold
+	Hud.setChip("STEP 2 · FIX · " .. data.part .. " · " .. (method.title or ""), Color3.fromRGB(46, 110, 86))
+	Hud.setHint(method.hint or "탭!")
 	Hud.showBubble(nil, data.ko, data.en)
 	-- 아픈 곳 가까이로 카메라 이동
 	local focus = patient:painPosition()
 	CamCtl.moveTo(CFrame.lookAt(focus + Vector3.new(0.4, 6.5, 5), focus), 0.7)
 
-	local method = FixMethods[data.fix] or FixMethods.hold
 	method.run({
 		hud = Hud,
 		cam = CamCtl,

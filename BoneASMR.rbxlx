@@ -1,5 +1,5 @@
 <roblox version="4">
-<Item class="Workspace" referent="RBX00000017"><Properties><string name="Name">Workspace</string></Properties></Item>
+<Item class="Workspace" referent="RBX0000001C"><Properties><string name="Name">Workspace</string></Properties></Item>
 <Item class="ReplicatedStorage" referent="RBX00000003"><Properties><string name="Name">ReplicatedStorage</string></Properties><Item class="Folder" referent="RBX00000002"><Properties><string name="Name">Shared</string></Properties><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">Config</string><ProtectedString name="Source"><![CDATA[-- 게임 전체에서 쓰는 수치와 데이터 (서버/클라이언트 공용)
 -- 조작 수치는 웹 프로토타입(docs/prototype/index.html)에서 그대로 가져옴
 
@@ -48,8 +48,9 @@ end
 -- id:    도감 저장용 고유 이름 (바꾸면 저장된 수집 기록과 연결이 끊김)
 -- bones: 이 환자에게서 나오는 뼈소리 종류 (Config.BoneKinds). 완벽한 교정 때 이 중 하나가 나고 도감에 수집됨
 --        나중에 키캡 환자, 왁뿌볼 환자 등도 여기 한 칸 추가 + 새 소리 종류를 BoneKinds 에 추가하면 됨
--- fix:   교정 방식. 지금은 "hold"(꾹 눌렀다 떼기) 하나뿐.
---        나중에 부위/환자마다 다른 방식을 src/client/fix/ 에 추가하면 됨
+-- fix:   교정 미니게임 (src/client/fix/): reflex 반사망치 바 / swing 망치 내려치기 / dial 목 돌리기 다이얼 /
+--        hold 꾹 누르기 / beat 리듬 링. 판정·뼈소리·수집은 fix/Common.lua 공통
+--        새 미니게임은 fix/ 에 모듈(title, hint, run(ctx)) 추가 → Main 의 FixMethods 에 등록
 ----------------------------------------------------------------
 local function rgb(hex)
 	return Color3.fromHex(hex)
@@ -69,7 +70,7 @@ Config.Patients = {
 		pants = rgb("#3a4252"),
 		hair = rgb("#2b2622"),
 		joint = { part = "LeftLowerLeg", attachment = "LeftKneeRigAttachment", motor = "LeftKnee", axis = "X" },
-		fix = "hold",
+		fix = "reflex",
 	},
 	{
 		id = "office",
@@ -89,7 +90,7 @@ Config.Patients = {
 			motor = "LeftShoulder",
 			axis = "Z",
 		},
-		fix = "hold",
+		fix = "swing",
 	},
 	{
 		id = "student",
@@ -104,7 +105,7 @@ Config.Patients = {
 		pants = rgb("#3d4a5c"),
 		hair = rgb("#3a2a1c"),
 		joint = { part = "Head", attachment = "NeckRigAttachment", motor = "Neck", axis = "Y" },
-		fix = "hold",
+		fix = "dial",
 	},
 	{
 		id = "mover",
@@ -134,7 +135,7 @@ Config.Patients = {
 		pants = rgb("#2f4f7a"),
 		hair = rgb("#17130f"),
 		joint = { part = "LeftFoot", attachment = "LeftAnkleRigAttachment", motor = "LeftAnkle", axis = "Z" },
-		fix = "hold",
+		fix = "beat",
 	},
 }
 
@@ -1025,7 +1026,7 @@ return PatientFactory
 ]]></ProtectedString></Properties></Item>
 </Item>
 </Item>
-<Item class="StarterPlayer" referent="RBX00000016"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX00000015"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX00000014"><Properties><string name="Name">Client</string></Properties><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">CamCtl</string><ProtectedString name="Source"><![CDATA[-- 진찰/교정 때 쓰는 고정 카메라 + 흔들림
+<Item class="StarterPlayer" referent="RBX0000001B"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX0000001A"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX00000019"><Properties><string name="Name">Client</string></Properties><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">CamCtl</string><ProtectedString name="Source"><![CDATA[-- 진찰/교정 때 쓰는 고정 카메라 + 흔들림
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -2312,8 +2313,13 @@ local Sfx = require(script.Parent:WaitForChild("Sfx"))
 local Collection = require(script.Parent:WaitForChild("Collection"))
 
 -- 교정 방식들 (Config.Patients[n].fix 이름 → 모듈)
+local fixFolder = script.Parent:WaitForChild("fix")
 local FixMethods = {
-	hold = require(script.Parent:WaitForChild("fix"):WaitForChild("Hold")),
+	hold = require(fixFolder:WaitForChild("Hold")), -- 허리: 꾹 누르기
+	reflex = require(fixFolder:WaitForChild("Reflex")), -- 무릎: 반사망치 바
+	swing = require(fixFolder:WaitForChild("Swing")), -- 어깨: 망치 내려치기
+	dial = require(fixFolder:WaitForChild("Dial")), -- 목: 목 돌리기 다이얼
+	beat = require(fixFolder:WaitForChild("Beat")), -- 발목: 리듬 링
 }
 
 -- 기본 이동 조작 켜고 끄기
@@ -2511,14 +2517,14 @@ end
 startFix = function(patient)
 	state = "fix"
 	local data = patient.data
-	Hud.setChip("STEP 2 · FIX · " .. data.part, Color3.fromRGB(46, 110, 86))
-	Hud.setHint("마우스(화면)를 꾹 눌러 압력을 모으고, 초록 구간에서 놓으세요")
+	local method = FixMethods[data.fix] or FixMethods.hold
+	Hud.setChip("STEP 2 · FIX · " .. data.part .. " · " .. (method.title or ""), Color3.fromRGB(46, 110, 86))
+	Hud.setHint(method.hint or "탭!")
 	Hud.showBubble(nil, data.ko, data.en)
 	-- 아픈 곳 가까이로 카메라 이동
 	local focus = patient:painPosition()
 	CamCtl.moveTo(CFrame.lookAt(focus + Vector3.new(0.4, 6.5, 5), focus), 0.7)
 
-	local method = FixMethods[data.fix] or FixMethods.hold
 	method.run({
 		hud = Hud,
 		cam = CamCtl,
@@ -3613,9 +3619,161 @@ end
 
 return Util
 ]]></ProtectedString></Properties></Item>
-<Item class="Folder" referent="RBX00000013"><Properties><string name="Name">fix</string></Properties><Item class="ModuleScript" referent="RBX00000012"><Properties><string name="Name">Hold</string><ProtectedString name="Source"><![CDATA[-- 교정 방식 "hold": 꾹 눌러 압력을 모으고 초록 구간에서 놓기
--- 부위/환자마다 다른 방식을 만들고 싶으면 이 파일을 복사해서
--- 같은 형태(Method.run(ctx))로 만들고 Config.Patients[n].fix 에 이름을 적으면 됨
+<Item class="Folder" referent="RBX00000018"><Properties><string name="Name">fix</string></Properties><Item class="ModuleScript" referent="RBX00000012"><Properties><string name="Name">Beat</string><ProtectedString name="Source"><![CDATA[-- 발목: 리듬 링 — 발목 위로 줄어드는 링이 가운데 원과 딱 겹칠 때 탭! (리듬게임처럼 연속으로)
+-- 너무 일찍 = 스윽, 지나가 버리면 = 놓침
+
+local Util = require(script.Parent.Parent:WaitForChild("Util"))
+local Sfx = require(script.Parent.Parent:WaitForChild("Sfx"))
+local Common = require(script.Parent:WaitForChild("Common"))
+local new = Util.new
+
+local Beat = {}
+Beat.title = "리듬 링"
+Beat.hint = "줄어드는 링이 가운데 원과 겹칠 때 탭! 리듬을 타세요"
+
+local TARGET = 38 -- 가운데 원 반지름(px)
+local START = 170 -- 링 시작 반지름
+local PERFECT, SOFT, EARLY = 8, 20, 60 -- 반지름 차이(px)
+
+local function circle(parent, radius, color, thickness, z)
+	return new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(radius * 2, radius * 2),
+		BackgroundTransparency = 1,
+		ZIndex = z or 11,
+		Parent = parent,
+	}, { Util.round(), Util.stroke(color, thickness) })
+end
+
+function Beat.run(ctx)
+	local fx = Common.new(ctx)
+	local root = fx:track(new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(START * 2, START * 2),
+		BackgroundTransparency = 1,
+		ZIndex = 10,
+		Parent = ctx.hud.fxLayer(),
+	}))
+	-- 판정 구간 안내 (얇은 초록 띠) + 가운데 원
+	circle(root, TARGET + SOFT, Common.YELLOW, 1.5, 10)
+	circle(root, TARGET - SOFT, Common.YELLOW, 1.5, 10)
+	local center = circle(root, TARGET, Common.GREEN, 4, 12)
+	local centerFill = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(TARGET * 2, TARGET * 2),
+		BackgroundColor3 = Common.GREEN,
+		BackgroundTransparency = 0.8,
+		ZIndex = 11,
+		Parent = root,
+	}, { Util.round() })
+	local combo = new("TextLabel", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0.5, TARGET + 10),
+		Size = UDim2.fromOffset(160, 26),
+		BackgroundTransparency = 1,
+		Text = "",
+		Font = Enum.Font.FredokaOne,
+		TextSize = 22,
+		TextColor3 = Color3.new(1, 1, 1),
+		TextStrokeTransparency = 0.2,
+		ZIndex = 14,
+		Parent = root,
+	})
+
+	-- 링들: { r = 반지름, ui = Frame }
+	local rings = {}
+	local shrink = 150 -- px/초
+	local gap = 0.9 -- 링 사이 간격(초)
+	local spawnT = 0.3
+	local streak = 0
+
+	local function spawnRing()
+		local ui = circle(root, START, Color3.new(1, 1, 1), 4, 13)
+		table.insert(rings, { r = START, ui = ui })
+	end
+
+	local function removeRing(i)
+		rings[i].ui:Destroy()
+		table.remove(rings, i)
+	end
+
+	fx:onTap(function()
+		-- 가장 안쪽(먼저 온) 링으로 판정
+		local ring = rings[1]
+		if not ring then
+			fx:judge("weak")
+			return
+		end
+		local d = ring.r - TARGET
+		local q
+		if math.abs(d) <= PERFECT then
+			q = "perfect"
+		elseif math.abs(d) <= SOFT then
+			q = "soft"
+		elseif d > SOFT and d <= EARLY then
+			q = "weak"
+		elseif d > EARLY then
+			-- 아직 멀리 있는 링이면 무시 (실수로 연타해도 괜찮게)
+			return
+		else
+			q = "soft"
+		end
+		removeRing(1)
+		Sfx.play("tap", 0.6, 1.3)
+		centerFill.BackgroundTransparency = 0.2
+		centerFill.BackgroundColor3 = Common.zoneColor(q)
+		Util.tween(centerFill, 0.3, { BackgroundTransparency = 0.8 })
+		local s = center:FindFirstChildOfClass("UIScale") or new("UIScale", { Parent = center })
+		s.Scale = 1.25
+		Util.tween(s, 0.25, { Scale = 1 }, Enum.EasingStyle.Back)
+		if q == "perfect" then
+			streak = streak + 1
+			shrink = math.min(260, shrink + 12)
+			gap = math.max(0.55, gap - 0.04)
+		else
+			streak = 0
+		end
+		combo.Text = streak >= 2 and (streak .. " COMBO") or ""
+		fx:judge(q, q == "perfect" and "리듬 완벽!" or nil)
+	end)
+
+	fx:onRender(function(dt)
+		local p = fx:screenPoint()
+		root.Position = UDim2.fromOffset(p.X, p.Y)
+		spawnT = spawnT - dt
+		if spawnT <= 0 then
+			spawnRing()
+			spawnT = gap
+		end
+		local i = 1
+		while i <= #rings do
+			local ring = rings[i]
+			ring.r = ring.r - shrink * dt
+			ring.ui.Size = UDim2.fromOffset(ring.r * 2, ring.r * 2)
+			local d = ring.r - TARGET
+			ring.ui:FindFirstChildOfClass("UIStroke").Color = math.abs(d) <= SOFT and Common.GREEN or Color3.new(1, 1, 1)
+			if d < -SOFT then
+				-- 지나가 버림
+				removeRing(i)
+				streak = 0
+				combo.Text = ""
+				fx:judge("miss")
+			else
+				i = i + 1
+			end
+		end
+	end)
+end
+
+return Beat
+]]></ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX00000013"><Properties><string name="Name">Common</string><ProtectedString name="Source"><![CDATA[-- 교정 미니게임 공통 부분: 판정(완벽/약함/스윽/아야), 뼈소리 수집, 상태 표시, 입력, 정리
+-- 새 교정 방식은 이걸 써서 "언제 탭했는지"만 판정하면 됨:
+--   local fx = Common.new(ctx)
+--   fx:onTap(function() ... fx:judge("perfect" | "soft" | "weak" | "hurt" | "miss") end)
+--   fx:onRender(function(dt) ... UI 갱신 ... end)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -3624,78 +3782,18 @@ local UserInputService = game:GetService("UserInputService")
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 local Util = require(script.Parent.Parent:WaitForChild("Util"))
 local Sfx = require(script.Parent.Parent:WaitForChild("Sfx"))
-local new = Util.new
 
-local Hold = {}
+local Common = {}
+Common.__index = Common
 
-local RING = 190 -- 압력 1.0 일 때 지름(px)
-
-local function ring(parent, diameter, color, thickness, transparency)
-	return new("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(diameter, diameter),
-		BackgroundTransparency = 1,
-		ZIndex = 11,
-		Parent = parent,
-	}, { Util.round(), Util.stroke(color, thickness, transparency) })
-end
-
-local function makeGauge(parent)
-	local holder = new("Frame", {
-		Name = "Pressure",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Size = UDim2.fromOffset(RING + 20, RING + 20),
-		BackgroundTransparency = 1,
-		ZIndex = 10,
-		Parent = parent,
-	})
-	-- 초록 구간 (0.68 ~ 0.88) 표시
-	-- UIStroke 는 테두리 바깥쪽으로 그려지므로 안쪽 지름(WIN0)에 두께를 줌
-	local band = (Config.WIN1 - Config.WIN0) * RING / 2
-	ring(holder, Config.WIN0 * RING, Color3.fromRGB(80, 220, 120), band, 0.55)
-	ring(holder, Config.WIN0 * RING, Color3.fromRGB(80, 220, 120), 2, 0)
-	ring(holder, Config.WIN1 * RING, Color3.fromRGB(80, 220, 120), 2, 0)
-	-- 최대(과압) 한계선
-	ring(holder, RING, Color3.fromRGB(255, 90, 80), 3, 0.2)
-	-- 차오르는 원
-	local fill = new("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(0, 0),
-		BackgroundColor3 = Color3.new(1, 1, 1),
-		BackgroundTransparency = 0.55,
-		ZIndex = 12,
-		Parent = holder,
-	}, { Util.round(), Util.stroke(Color3.new(1, 1, 1), 3, 0) })
-	-- 손 (꾹 누르는 손)
-	local hand = new("TextLabel", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 34, 0.5, -30),
-		Size = UDim2.fromOffset(70, 70),
-		BackgroundTransparency = 1,
-		Text = "🖐",
-		TextSize = 56,
-		Rotation = -20,
-		ZIndex = 14,
-		Parent = holder,
-	})
-	return holder, fill, hand
-end
-
-local function zoneColor(t)
-	if t < Config.WEAK_MIN then
-		return Color3.fromRGB(235, 235, 235)
-	elseif t < Config.WIN0 then
-		return Color3.fromRGB(255, 220, 110)
-	elseif t <= Config.WIN1 then
-		return Color3.fromRGB(90, 230, 120)
-	end
-	return Color3.fromRGB(255, 80, 70)
-end
+Common.GREEN = Color3.fromRGB(80, 220, 120)
+Common.YELLOW = Color3.fromRGB(255, 214, 102)
+Common.RED = Color3.fromRGB(240, 80, 70)
+Common.PAPER = Color3.fromRGB(252, 247, 236)
+Common.INK = Color3.fromRGB(50, 40, 34)
 
 -- 3D 파티클(뼈가루 같은 반짝임) 한 번 터뜨리기
-local function burst(position, color, count)
+function Common.burst(position, color, count)
 	local att = Instance.new("Attachment")
 	att.WorldPosition = position
 	att.Parent = workspace.Terrain
@@ -3718,81 +3816,513 @@ local function burst(position, color, count)
 	end)
 end
 
--- ctx = {hud, cam, patient, stats, onHurt(), onDone()}
-function Hold.run(ctx)
-	local hud, cam, patient, stats = ctx.hud, ctx.cam, ctx.patient, ctx.stats
+function Common.new(ctx)
+	local self = setmetatable({}, Common)
+	self.ctx = ctx
+	self.hud = ctx.hud
+	self.cam = ctx.cam
+	self.patient = ctx.patient
+	self.stats = ctx.stats
+	self.stats.collected = self.stats.collected or {}
+	self.locked = false
+	self.conns = {}
+	self.guis = {}
+	self.cleanups = {}
+	self.streak = 0 -- 연속 완벽 횟수 (난이도 올리기용)
+	self:updateStatus()
+	return self
+end
+
+function Common:screenPoint()
 	local camera = workspace.CurrentCamera
-	local holder, fill, hand = makeGauge(hud.fxLayer())
+	local p = camera:WorldToViewportPoint(self.patient:painPosition())
+	return Vector2.new(p.X, p.Y)
+end
+
+function Common:textPos()
+	return self:screenPoint() + Vector2.new(0, -110)
+end
+
+function Common:updateStatus()
+	local p = self.patient
+	local align = math.floor((1 - p.theta / (Config.TH0 * 1.2)) * 100 + 0.5)
+	self.hud.setStatus(
+		string.format("뼈 틀어짐 %.1f°  ·  정렬 %d%%", p.theta, Util.clamp(align, 0, 100)),
+		p.theta < 6 and Color3.fromRGB(120, 240, 150) or Color3.fromRGB(255, 210, 150)
+	)
+end
+
+-- 정리할 것 등록
+function Common:track(thing)
+	if typeof(thing) == "RBXScriptConnection" then
+		table.insert(self.conns, thing)
+	elseif typeof(thing) == "function" then
+		table.insert(self.cleanups, thing)
+	else
+		table.insert(self.guis, thing)
+	end
+	return thing
+end
+
+function Common:cleanup()
+	for _, c in ipairs(self.conns) do
+		c:Disconnect()
+	end
+	for _, g in ipairs(self.guis) do
+		g:Destroy()
+	end
+	for _, f in ipairs(self.cleanups) do
+		pcall(f)
+	end
+	self.conns, self.guis, self.cleanups = {}, {}, {}
+	self.hud.setStatus(nil)
+end
+
+-- 매 프레임 (관절 모양 갱신 포함). 완치되면 미니게임 UI 는 숨김
+function Common:onRender(fn)
+	self:track(RunService.RenderStepped:Connect(function(dt)
+		self.patient:updatePose(dt)
+		if not self.locked then
+			fn(dt)
+		end
+	end))
+end
+
+local function isPress(input)
+	return input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch
+		or input.KeyCode == Enum.KeyCode.Space
+end
+
+-- 탭(클릭/터치/스페이스). onUp 은 뗐을 때 (꾹 누르기용)
+function Common:onTap(onDown, onUp)
+	self:track(UserInputService.InputBegan:Connect(function(input, processed)
+		if processed or self.locked or not isPress(input) then
+			return
+		end
+		onDown()
+	end))
+	if onUp then
+		self:track(UserInputService.InputEnded:Connect(function(input)
+			if isPress(input) then
+				onUp()
+			end
+		end))
+	end
+end
+
+----------------------------------------------------------------
+-- 판정 결과 적용 (모든 미니게임 공통)
+----------------------------------------------------------------
+function Common:perfect(label)
+	local p, stats = self.patient, self.stats
+	p:setTheta(math.max(0, p.theta - Config.PERFECT_FIX))
+	stats.perfect = stats.perfect + 1
+	self.streak = self.streak + 1
+	-- 이 환자만의 역동적인 뼈소리 (도감에 수집됨)
+	local pool = Config.soundsForPatient(p.data)
+	local bone = pool[math.random(1, #pool)]
+	Sfx.play(bone.id, 1, 0.97 + math.random() * 0.06)
+	stats.collected[bone.key] = true
+	self.cam.shake(1.1)
+	self.hud.flash(0.55)
+	self.hud.popText(Config.BoneKindName[bone.kind] .. "!", self:textPos(), Color3.new(1, 1, 1), 48)
+	if label then
+		self.hud.popText(label, self:textPos() + Vector2.new(0, 46), Common.GREEN, 22)
+	end
+	Common.burst(p:painPosition(), Color3.fromRGB(255, 243, 196), 26)
+end
+
+function Common:soft()
+	local p, stats = self.patient, self.stats
+	p:setTheta(math.max(0, p.theta - Config.SOFT_FIX))
+	stats.soft = stats.soft + 1
+	self.streak = 0
+	-- 가벼운 뚝/딱 (BoneSounds 앞쪽 6개)
+	local light = Config.BoneSounds[math.random(1, 6)]
+	Sfx.play(light.id, 0.55, 1.05 + math.random() * 0.1)
+	self.cam.shake(0.45)
+	self.hud.popText(Config.BoneKindName[light.kind], self:textPos(), Common.YELLOW, 32)
+	Common.burst(p:painPosition(), Common.YELLOW, 8)
+end
+
+function Common:weak(text)
+	self.streak = 0
+	Sfx.play("tap", 0.3)
+	self.hud.popText(text or "스윽…", self:textPos(), Color3.fromRGB(207, 216, 224), 26)
+end
+
+function Common:hurt(text)
+	local p, stats = self.patient, self.stats
+	p:setTheta(math.min(Config.TH0 * 1.2, p.theta + Config.OVER_PENALTY))
+	stats.hurt = stats.hurt + 1
+	self.streak = 0
+	self.cam.shake(0.9)
+	Sfx.play("hurt", 0.9)
+	self.hud.popText(text or "아야!!", self:textPos(), Color3.fromRGB(255, 122, 106), 42)
+	self.hud.flash(0.35, Color3.fromRGB(255, 60, 50))
+	Common.burst(p:painPosition(), Color3.fromRGB(255, 122, 106), 10)
+	p:flinch()
+	self.ctx.onHurt()
+end
+
+-- q: "perfect" | "soft" | "weak" | "hurt" | "miss"
+function Common:judge(q, label)
+	if self.locked then
+		return
+	end
+	if q == "perfect" then
+		self:perfect(label)
+	elseif q == "soft" then
+		self:soft()
+	elseif q == "hurt" then
+		self:hurt()
+	elseif q == "miss" then
+		self.streak = 0
+		self.hud.popText("놓침!", self:textPos(), Color3.fromRGB(200, 200, 210), 26)
+	else
+		self:weak()
+	end
+	self:checkDone()
+end
+
+function Common:checkDone()
+	self:updateStatus()
+	local p = self.patient
+	if p.theta <= Config.CURED_AT and not self.locked then
+		self.locked = true
+		p:setTheta(0)
+		self:updateStatus()
+		for _, g in ipairs(self.guis) do
+			if g:IsA("GuiObject") then
+				g.Visible = false
+			end
+		end
+		task.delay(0.35, function()
+			Sfx.play("chime", 0.7)
+		end)
+		task.delay(1.3, function()
+			self:cleanup()
+			self.ctx.onDone()
+		end)
+	end
+end
+
+-- 판정 등급을 색으로 (UI 구간 표시용)
+function Common.zoneColor(q)
+	if q == "perfect" then
+		return Common.GREEN
+	elseif q == "soft" then
+		return Common.YELLOW
+	elseif q == "hurt" then
+		return Common.RED
+	end
+	return Color3.fromRGB(200, 200, 205)
+end
+
+-- 공통 패널 (반투명 종이)
+function Common.panel(parent, props)
+	local f = Util.new("Frame", {
+		AnchorPoint = props.AnchorPoint or Vector2.new(0.5, 0.5),
+		Position = props.Position,
+		Size = props.Size,
+		BackgroundColor3 = Common.PAPER,
+		BackgroundTransparency = props.Transparency or 0.08,
+		ZIndex = 10,
+		Parent = parent,
+	}, {
+		Util.corner(16),
+		Util.stroke(Common.INK, 3),
+	})
+	if props.Title then
+		Util.new("TextLabel", {
+			Position = UDim2.new(0, 0, 0, 6),
+			Size = UDim2.new(1, 0, 0, 22),
+			BackgroundTransparency = 1,
+			Text = props.Title,
+			Font = Enum.Font.GothamBold,
+			TextSize = 15,
+			TextColor3 = Common.INK,
+			ZIndex = 11,
+			Parent = f,
+		})
+	end
+	return f
+end
+
+return Common
+]]></ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX00000014"><Properties><string name="Name">Dial</string><ProtectedString name="Source"><![CDATA[-- 목: 목 돌리기 다이얼 — 목 주위를 빙글 도는 바늘이 초록 칸에 들어올 때 탭!
+-- 탭할 때마다 도는 방향이 바뀜 (고개를 좌우로 돌리는 느낌)
+
+local Util = require(script.Parent.Parent:WaitForChild("Util"))
+local Sfx = require(script.Parent.Parent:WaitForChild("Sfx"))
+local Common = require(script.Parent:WaitForChild("Common"))
+local new = Util.new
+
+local Dial = {}
+Dial.title = "목 돌리기 다이얼"
+Dial.hint = "빙글 도는 바늘이 초록 칸에 들어올 때 탭!"
+
+local R = 92 -- 다이얼 반지름(px)
+local PERFECT, SOFT, WEAK = 9, 22, 45 -- 판정 각도
+
+local function angDiff(a, b)
+	local d = (a - b) % 360
+	if d > 180 then
+		d = d - 360
+	end
+	return math.abs(d)
+end
+
+local function quality(d)
+	if d <= PERFECT then
+		return "perfect"
+	elseif d <= SOFT then
+		return "soft"
+	elseif d <= WEAK then
+		return "weak"
+	end
+	return "hurt"
+end
+
+-- 원 둘레에 점을 찍어 호(arc)를 그림. GUI 회전: 0도 = 오른쪽, 시계 방향 +
+local function arc(parent, centerDeg, halfWidth, color, size)
+	local holder = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(R * 2, R * 2),
+		BackgroundTransparency = 1,
+		ZIndex = 11,
+		Parent = parent,
+	})
+	local n = math.max(3, math.floor(halfWidth / 3))
+	for i = -n, n do
+		local a = math.rad(centerDeg + halfWidth * i / n)
+		new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0.5, math.cos(a) * R, 0.5, math.sin(a) * R),
+			Size = UDim2.fromOffset(size, size),
+			BackgroundColor3 = color,
+			BorderSizePixel = 0,
+			ZIndex = 11,
+			Parent = holder,
+		}, { Util.round() })
+	end
+	return holder
+end
+
+function Dial.run(ctx)
+	local fx = Common.new(ctx)
+	local root = fx:track(new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(R * 2 + 40, R * 2 + 40),
+		BackgroundTransparency = 1,
+		ZIndex = 10,
+		Parent = ctx.hud.fxLayer(),
+	}))
+	new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(R * 2, R * 2),
+		BackgroundColor3 = Common.PAPER,
+		BackgroundTransparency = 0.6,
+		ZIndex = 10,
+		Parent = root,
+	}, { Util.round(), Util.stroke(Common.INK, 4) })
+
+	local target = 0
+	local zones = nil
+	local function placeTarget()
+		if zones then
+			zones:Destroy()
+		end
+		zones = new("Frame", {
+			Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1,
+			ZIndex = 11,
+			Parent = root,
+		})
+		arc(zones, target, SOFT, Common.YELLOW, 12).Parent = zones
+		arc(zones, target, PERFECT, Common.GREEN, 16).Parent = zones
+	end
+
+	-- 바늘: 크기 0 인 축을 돌림
+	local pivot = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(0, 0),
+		BackgroundTransparency = 1,
+		ZIndex = 13,
+		Parent = root,
+	})
+	new("Frame", {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Size = UDim2.fromOffset(R + 10, 6),
+		BackgroundColor3 = Common.INK,
+		ZIndex = 13,
+		Parent = pivot,
+	}, { Util.corner(3) })
+	local tip = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(R, 0),
+		Size = UDim2.fromOffset(22, 22),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		ZIndex = 14,
+		Parent = pivot,
+	}, { Util.round(), Util.stroke(Common.INK, 3) })
+	new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(16, 16),
+		BackgroundColor3 = Common.INK,
+		ZIndex = 15,
+		Parent = root,
+	}, { Util.round() })
+	local arrow = new("TextLabel", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 1, -14),
+		Size = UDim2.fromOffset(120, 22),
+		BackgroundTransparency = 1,
+		Text = "↻",
+		Font = Enum.Font.GothamBold,
+		TextSize = 22,
+		TextColor3 = Color3.new(1, 1, 1),
+		TextStrokeTransparency = 0.3,
+		ZIndex = 15,
+		Parent = root,
+	})
+
+	local angle = math.random(0, 359)
+	local dir = 1
+	local speed = 150 -- 도/초
+	local pause = 0
+	target = (angle + 140 + math.random(0, 80)) % 360
+	placeTarget()
+
+	fx:onTap(function()
+		if pause > 0 then
+			return
+		end
+		local q = quality(angDiff(angle, target))
+		Sfx.play("tap", 0.6, 1.2)
+		tip.BackgroundColor3 = Common.zoneColor(q)
+		Util.tween(tip, 0.4, { BackgroundColor3 = Color3.new(1, 1, 1) })
+		if q == "perfect" then
+			speed = math.min(300, speed + 25)
+		end
+		fx:judge(q, q == "perfect" and "딱 그 각도!" or nil)
+		-- 방향 바꾸고 새 칸 (현재 위치에서 반대 방향으로 100~220도 떨어진 곳)
+		dir = -dir
+		target = (angle + dir * math.random(100, 220)) % 360
+		placeTarget()
+		arrow.Text = dir > 0 and "↻" or "↺"
+		pause = 0.35
+	end)
+
+	fx:onRender(function(dt)
+		local p = fx:screenPoint()
+		root.Position = UDim2.fromOffset(p.X, p.Y)
+		if pause > 0 then
+			pause = pause - dt
+			return
+		end
+		angle = (angle + dir * speed * dt) % 360
+		pivot.Rotation = angle
+		local d = angDiff(angle, target)
+		tip.Size = d <= SOFT and UDim2.fromOffset(28, 28) or UDim2.fromOffset(22, 22)
+	end)
+end
+
+return Dial
+]]></ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX00000015"><Properties><string name="Name">Hold</string><ProtectedString name="Source"><![CDATA[-- 허리: 꾹 누르기 — 눌러서 압력 원을 키우고 초록 구간에서 놓기 (프로토타입 그대로)
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local Util = require(script.Parent.Parent:WaitForChild("Util"))
+local Sfx = require(script.Parent.Parent:WaitForChild("Sfx"))
+local Common = require(script.Parent:WaitForChild("Common"))
+local new = Util.new
+
+local Hold = {}
+Hold.title = "꾹 누르기"
+Hold.hint = "꾹 눌러 압력을 모으고, 초록 구간에서 놓으세요"
+
+local RING = 190 -- 압력 1.0 일 때 지름(px)
+
+local function ring(parent, diameter, color, thickness, transparency)
+	return new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(diameter, diameter),
+		BackgroundTransparency = 1,
+		ZIndex = 11,
+		Parent = parent,
+	}, { Util.round(), Util.stroke(color, thickness, transparency) })
+end
+
+local function quality(t)
+	if t < Config.WEAK_MIN then
+		return "weak"
+	elseif t < Config.WIN0 then
+		return "soft"
+	elseif t <= Config.WIN1 then
+		return "perfect"
+	end
+	return "hurt"
+end
+
+function Hold.run(ctx)
+	local fx = Common.new(ctx)
+	local holder = fx:track(new("Frame", {
+		Name = "Pressure",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(RING + 20, RING + 20),
+		BackgroundTransparency = 1,
+		ZIndex = 10,
+		Parent = ctx.hud.fxLayer(),
+	}))
+	-- 초록 구간 (UIStroke 는 테두리 바깥쪽으로 그려지므로 안쪽 지름에 두께를 줌)
+	local band = (Config.WIN1 - Config.WIN0) * RING / 2
+	ring(holder, Config.WIN0 * RING, Common.GREEN, band, 0.55)
+	ring(holder, Config.WIN0 * RING, Common.GREEN, 2, 0)
+	ring(holder, Config.WIN1 * RING, Common.GREEN, 2, 0)
+	ring(holder, RING, Common.RED, 3, 0.2)
+	local fill = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(0, 0),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BackgroundTransparency = 0.55,
+		ZIndex = 12,
+		Parent = holder,
+	}, { Util.round(), Util.stroke(Color3.new(1, 1, 1), 3, 0) })
+	local fillStroke = fill:FindFirstChildOfClass("UIStroke")
+	local hand = new("TextLabel", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 34, 0.5, -30),
+		Size = UDim2.fromOffset(70, 70),
+		BackgroundTransparency = 1,
+		Text = "🖐",
+		TextSize = 56,
+		Rotation = -20,
+		ZIndex = 14,
+		Parent = holder,
+	})
 
 	local pressing = false
 	local tension = 0
-	local locked = false
-	local conns = {}
-	local creak = nil -- 누르는 동안 삐걱 소리
 	local tickT = 0
-
+	local creak = nil
 	local function creakStop()
 		if creak then
 			creak:Destroy()
 			creak = nil
 		end
 	end
-
-	local function screenPoint()
-		local p = camera:WorldToViewportPoint(patient:painPosition())
-		return Vector2.new(p.X, p.Y)
-	end
-
-	local function updateStatus()
-		local align = math.floor((1 - patient.theta / (Config.TH0 * 1.2)) * 100 + 0.5)
-		hud.setStatus(
-			string.format("뼈 틀어짐 %.1f°  ·  정렬 %d%%", patient.theta, Util.clamp(align, 0, 100)),
-			patient.theta < 6 and Color3.fromRGB(120, 240, 150) or Color3.fromRGB(255, 210, 150)
-		)
-	end
-	updateStatus()
-
-	local function cleanup()
-		for _, c in ipairs(conns) do
-			c:Disconnect()
-		end
-		holder:Destroy()
-		hud.setStatus(nil)
-		creakStop()
-	end
-
-	local function textPos()
-		return screenPoint() + Vector2.new(0, -110)
-	end
-
-	local function hurt()
-		patient:setTheta(math.min(Config.TH0 * 1.2, patient.theta + Config.OVER_PENALTY))
-		stats.hurt = stats.hurt + 1
-		cam.shake(0.9)
-		creakStop()
-		Sfx.play("hurt", 0.9)
-		hud.popText("아야!!", textPos(), Color3.fromRGB(255, 122, 106), 42)
-		hud.flash(0.35, Color3.fromRGB(255, 60, 50))
-		burst(patient:painPosition(), Color3.fromRGB(255, 122, 106), 10)
-		patient:flinch()
-		ctx.onHurt()
-	end
-
-	local function checkDone()
-		updateStatus()
-		if patient.theta <= Config.CURED_AT and not locked then
-			locked = true
-			patient:setTheta(0)
-			updateStatus()
-			task.delay(0.35, function()
-				Sfx.play("chime", 0.7)
-			end)
-			task.delay(1.3, function()
-				cleanup()
-				ctx.onDone()
-			end)
-		end
-	end
+	fx:track(creakStop)
 
 	local function release()
 		if not pressing then
@@ -3802,111 +4332,390 @@ function Hold.run(ctx)
 		creakStop()
 		local t = tension
 		tension = 0
-		if t < Config.WEAK_MIN then
-			Sfx.play("tap", 0.3)
-			hud.popText("스윽…", textPos(), Color3.fromRGB(207, 216, 224), 26)
-		elseif t < Config.WIN0 then
-			patient:setTheta(math.max(0, patient.theta - Config.SOFT_FIX))
-			stats.soft = stats.soft + 1
-			-- 약한 교정: 가벼운 뚝/딱
-			local light = Config.BoneSounds[math.random(1, 6)]
-			Sfx.play(light.id, 0.55, 1.05 + math.random() * 0.1)
-			cam.shake(0.45)
-			hud.popText(Config.BoneKindName[light.kind], textPos(), Color3.fromRGB(255, 224, 138), 32)
-			burst(patient:painPosition(), Color3.fromRGB(255, 224, 138), 8)
-		elseif t <= Config.WIN1 then
-			patient:setTheta(math.max(0, patient.theta - Config.PERFECT_FIX))
-			stats.perfect = stats.perfect + 1
-			-- 완벽: 이 환자만의 역동적인 뼈소리 (도감에 수집됨)
-			local pool = Config.soundsForPatient(patient.data)
-			local bone = pool[math.random(1, #pool)]
-			Sfx.play(bone.id, 1, 0.97 + math.random() * 0.06)
-			stats.collected = stats.collected or {}
-			stats.collected[bone.key] = true
-			cam.shake(1.1)
-			hud.flash(0.55)
-			hud.popText(Config.BoneKindName[bone.kind] .. "!", textPos(), Color3.new(1, 1, 1), 48)
-			burst(patient:painPosition(), Color3.fromRGB(255, 243, 196), 26)
-		else
-			hurt()
+		fx:judge(quality(t))
+	end
+
+	fx:onTap(function()
+		pressing = true
+		tension = 0
+		tickT = 0
+		creakStop()
+		creak = Sfx.loop("creak", 0.08)
+		creak.PlaybackSpeed = 260 / 600
+	end, release)
+
+	fx:onRender(function(dt)
+		if pressing then
+			tension = tension + dt * (Config.TENSION_BASE + Config.TENSION_GROW * tension)
+			-- 삐걱: 세게 누를수록 높고 크게 + 똑딱 소리가 빨라짐
+			if creak then
+				creak.PlaybackSpeed = (260 + tension * 1300) / 600
+				creak.Volume = (0.02 + tension * 0.1) * 4
+			end
+			tickT = tickT - dt
+			if tickT <= 0 then
+				Sfx.play("tap", 0.12 + tension * 0.3)
+				tickT = 0.28 - 0.22 * tension
+			end
+			if tension >= 1 then
+				-- 너무 오래 누르면 자동 과압
+				pressing = false
+				tension = 0
+				creakStop()
+				fx:judge("hurt")
+			end
 		end
-		checkDone()
-	end
-
-	table.insert(
-		conns,
-		RunService.RenderStepped:Connect(function(dt)
-			if pressing and not locked then
-				tension = tension + dt * (Config.TENSION_BASE + Config.TENSION_GROW * tension)
-				-- 삐걱: 세게 누를수록 높고 크게 + 똑딱 소리가 빨라짐 (프로토타입과 같은 공식)
-				if creak then
-					creak.PlaybackSpeed = (260 + tension * 1300) / 600
-					creak.Volume = (0.02 + tension * 0.1) * 4
-				end
-				tickT = tickT - dt
-				if tickT <= 0 then
-					Sfx.play("tap", 0.12 + tension * 0.3)
-					tickT = 0.28 - 0.22 * tension
-				end
-				if tension >= 1 then
-					-- 너무 오래 누르면 자동 과압
-					pressing = false
-					tension = 0
-					hurt()
-					checkDone()
-				end
-			end
-			local pos = screenPoint()
-			holder.Position = UDim2.fromOffset(pos.X, pos.Y)
-			local d = math.max(0, tension) * RING
-			fill.Size = UDim2.fromOffset(d, d)
-			local col = zoneColor(tension)
-			fill.BackgroundColor3 = col
-			fill:FindFirstChildOfClass("UIStroke").Color = col
-			-- 누르는 동안 손이 내려가고 덜덜 떨림
-			local shakeK = pressing and tension * 3 or 0
-			hand.Position = UDim2.new(
-				0.5,
-				(pressing and 14 or 34) + (math.random() - 0.5) * shakeK,
-				0.5,
-				(pressing and -8 or -30) + (math.random() - 0.5) * shakeK
-			)
-			hand.TextSize = pressing and 50 or 56
-			holder.Visible = not locked
-			patient:updatePose(dt)
-		end)
-	)
-
-	local function isPress(input)
-		return input.UserInputType == Enum.UserInputType.MouseButton1
-			or input.UserInputType == Enum.UserInputType.Touch
-	end
-
-	table.insert(
-		conns,
-		UserInputService.InputBegan:Connect(function(input, processed)
-			if processed or locked or not isPress(input) then
-				return
-			end
-			pressing = true
-			tension = 0
-			tickT = 0
-			creakStop()
-			creak = Sfx.loop("creak", 0.08)
-			creak.PlaybackSpeed = 260 / 600
-		end)
-	)
-	table.insert(
-		conns,
-		UserInputService.InputEnded:Connect(function(input)
-			if isPress(input) then
-				release()
-			end
-		end)
-	)
+		local pos = fx:screenPoint()
+		holder.Position = UDim2.fromOffset(pos.X, pos.Y)
+		local d = tension * RING
+		fill.Size = UDim2.fromOffset(d, d)
+		local col = Common.zoneColor(quality(tension))
+		if tension < Config.WEAK_MIN then
+			col = Color3.fromRGB(235, 235, 235)
+		end
+		fill.BackgroundColor3 = col
+		fillStroke.Color = col
+		local shakeK = pressing and tension * 3 or 0
+		hand.Position = UDim2.new(
+			0.5,
+			(pressing and 14 or 34) + (math.random() - 0.5) * shakeK,
+			0.5,
+			(pressing and -8 or -30) + (math.random() - 0.5) * shakeK
+		)
+		hand.TextSize = pressing and 50 or 56
+	end)
 end
 
 return Hold
+]]></ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX00000016"><Properties><string name="Name">Reflex</string><ProtectedString name="Source"><![CDATA[-- 무릎: 반사망치 바 — 가로 바 위를 왔다 갔다 하는 망치를 정중앙에서 탭!
+-- 완벽할수록 망치가 빨라짐
+
+local Util = require(script.Parent.Parent:WaitForChild("Util"))
+local Sfx = require(script.Parent.Parent:WaitForChild("Sfx"))
+local Common = require(script.Parent:WaitForChild("Common"))
+local new = Util.new
+
+local Reflex = {}
+Reflex.title = "반사망치"
+Reflex.hint = "망치가 바의 정중앙(초록)에 올 때 탭!"
+
+-- 중앙에서 떨어진 정도(0 = 정중앙, 1 = 끝) → 판정
+local ZONES = { perfect = 0.12, soft = 0.36, weak = 0.7 }
+
+local function quality(d)
+	if d <= ZONES.perfect then
+		return "perfect"
+	elseif d <= ZONES.soft then
+		return "soft"
+	elseif d <= ZONES.weak then
+		return "weak"
+	end
+	return "hurt"
+end
+
+function Reflex.run(ctx)
+	local fx = Common.new(ctx)
+	local W = 460
+	local panel = fx:track(Common.panel(ctx.hud.fxLayer(), {
+		Position = UDim2.new(0.5, 0, 1, -170),
+		Size = UDim2.fromOffset(W + 40, 120),
+		Title = "🔨 반사망치 — 정중앙을 노려요",
+	}))
+	local bar = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 66),
+		Size = UDim2.fromOffset(W, 30),
+		BackgroundColor3 = Common.RED,
+		ZIndex = 11,
+		Parent = panel,
+	}, { Util.corner(8), Util.stroke(Common.INK, 2) })
+	-- 구간: 바깥(빨강) > 스윽(회색) > 약함(노랑) > 완벽(초록)
+	local function zone(width, color)
+		return new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.new(width, 0, 1, 0),
+			BackgroundColor3 = color,
+			BorderSizePixel = 0,
+			ZIndex = 12,
+			Parent = bar,
+		}, { Util.corner(6) })
+	end
+	zone(ZONES.weak, Color3.fromRGB(205, 205, 210))
+	zone(ZONES.soft, Common.YELLOW)
+	local green = zone(ZONES.perfect, Common.GREEN)
+	new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(0, 2, 1, 6),
+		BackgroundColor3 = Common.INK,
+		BorderSizePixel = 0,
+		ZIndex = 13,
+		Parent = bar,
+	})
+	-- 망치 (바 위를 움직임)
+	local hammer = new("TextLabel", {
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0, 0, 0, -2),
+		Size = UDim2.fromOffset(44, 44),
+		BackgroundTransparency = 1,
+		Text = "🔨",
+		TextSize = 36,
+		ZIndex = 14,
+		Parent = bar,
+	})
+	local marker = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0, 0.5),
+		Size = UDim2.new(0, 6, 1, 10),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		ZIndex = 15,
+		Parent = bar,
+	}, { Util.corner(3), Util.stroke(Common.INK, 2) })
+
+	local phase = math.random()
+	local speed = 0.75 -- 왕복/초
+	local pause = 0
+
+	fx:onTap(function()
+		if pause > 0 then
+			return
+		end
+		-- 삼각파: 0..1..0
+		local x = 1 - math.abs(1 - 2 * (phase % 1))
+		local d = math.abs(x - 0.5) * 2
+		local q = quality(d)
+		-- 망치 내리치기 연출
+		hammer.Rotation = 35
+		Util.tween(hammer, 0.25, { Rotation = 0 }, Enum.EasingStyle.Back)
+		Sfx.play("tap", 0.7, 0.8)
+		if q == "perfect" then
+			green.BackgroundColor3 = Color3.new(1, 1, 1)
+			Util.tween(green, 0.3, { BackgroundColor3 = Common.GREEN })
+			speed = math.min(1.6, speed + 0.15)
+		end
+		fx:judge(q, q == "perfect" and "정중앙!" or nil)
+		pause = 0.45
+	end)
+
+	fx:onRender(function(dt)
+		if pause > 0 then
+			pause = pause - dt
+		else
+			phase = phase + dt * speed
+		end
+		local x = 1 - math.abs(1 - 2 * (phase % 1))
+		hammer.Position = UDim2.new(x, 0, 0, -2)
+		marker.Position = UDim2.fromScale(x, 0.5)
+	end)
+end
+
+return Reflex
+]]></ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX00000017"><Properties><string name="Name">Swing</string><ProtectedString name="Source"><![CDATA[-- 어깨: 망치 내려치기 — 뼈 그림 위로 망치가 휘둘러 내려올 때, 뼈에 "딱" 닿는 순간 탭!
+-- 너무 빨리 = 스윽(헛스윙), 너무 늦게 = 뼈를 세게 때려서 아야
+
+local Util = require(script.Parent.Parent:WaitForChild("Util"))
+local Sfx = require(script.Parent.Parent:WaitForChild("Sfx"))
+local Common = require(script.Parent:WaitForChild("Common"))
+local new = Util.new
+
+local Swing = {}
+Swing.title = "망치 내려치기"
+Swing.hint = "망치가 뼈에 닿는 순간 탭! (늦으면 아파요)"
+
+local BONE = Color3.fromRGB(246, 238, 214)
+local RAISED = -110 -- 망치를 든 각도
+local OVER = 30 -- 뼈를 지나쳐 내려가는 각도
+
+local function quality(a)
+	-- a: 0 = 뼈에 닿음, 음수 = 아직 위, 양수 = 지나침
+	if math.abs(a) <= 6 then
+		return "perfect"
+	elseif math.abs(a) <= 15 then
+		return "soft"
+	elseif a > 15 then
+		return "hurt"
+	end
+	return "weak"
+end
+
+local function bone(parent, x, y, length)
+	local holder = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, x, 0, y),
+		Size = UDim2.fromOffset(length, 40),
+		BackgroundTransparency = 1,
+		ZIndex = 11,
+		Parent = parent,
+	})
+	for _, side in ipairs({ 0, 1 }) do
+		for _, dy in ipairs({ -8, 8 }) do
+			new("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.new(side, side == 0 and 11 or -11, 0.5, dy),
+				Size = UDim2.fromOffset(22, 22),
+				BackgroundColor3 = BONE,
+				ZIndex = 11,
+				Parent = holder,
+			}, { Util.round(), Util.stroke(Common.INK, 2.5) })
+		end
+	end
+	new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(1, -26, 0, 16),
+		BackgroundColor3 = BONE,
+		ZIndex = 12,
+		Parent = holder,
+	}, { Util.corner(5), Util.stroke(Common.INK, 2.5) })
+	return holder
+end
+
+function Swing.run(ctx)
+	local fx = Common.new(ctx)
+	local panel = fx:track(Common.panel(ctx.hud.fxLayer(), {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -30, 0.55, 0),
+		Size = UDim2.fromOffset(250, 270),
+		Title = "🔨 뼈에 닿는 순간!",
+	}))
+	local boneY = 222
+	local target = bone(panel, 0, boneY, 150)
+	-- 뼈 위 "딱" 지점 표시
+	local spot = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0, boneY - 10),
+		Size = UDim2.fromOffset(30, 30),
+		BackgroundTransparency = 1,
+		ZIndex = 13,
+		Parent = panel,
+	}, { Util.round(), Util.stroke(Common.GREEN, 3) })
+
+	-- 망치: 회전축(왼쪽 위) 기준으로 도는 팔. 크기 0 인 축 Frame 을 돌리면 자식이 축을 중심으로 돈다
+	local ARM = 105
+	local pivot = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, -ARM, 0, boneY - 22),
+		Size = UDim2.fromOffset(0, 0),
+		BackgroundTransparency = 1,
+		ZIndex = 14,
+		Parent = panel,
+	})
+	-- 각도 0 일 때 팔이 오른쪽으로 수평 → 머리가 뼈 중앙 위에 닿음
+	new("Frame", {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.fromOffset(ARM - 10, 9),
+		BackgroundColor3 = Color3.fromRGB(120, 78, 46),
+		ZIndex = 14,
+		Parent = pivot,
+	}, { Util.corner(4), Util.stroke(Common.INK, 2) })
+	local head = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(ARM, 0),
+		Size = UDim2.fromOffset(26, 46),
+		BackgroundColor3 = Color3.fromRGB(150, 156, 166),
+		ZIndex = 15,
+		Parent = pivot,
+	}, { Util.corner(5), Util.stroke(Common.INK, 2.5) })
+	new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.fromOffset(12, 12),
+		BackgroundColor3 = Common.INK,
+		ZIndex = 16,
+		Parent = pivot,
+	}, { Util.round() })
+	local impact = new("TextLabel", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0, boneY - 36),
+		Size = UDim2.fromOffset(60, 40),
+		BackgroundTransparency = 1,
+		Text = "💥",
+		TextSize = 34,
+		TextTransparency = 1,
+		ZIndex = 17,
+		Parent = panel,
+	})
+
+	-- 망치 움직임: 천천히 들어 올렸다가(raise) 가속하며 내려침(fall)
+	local raiseT, fallT = 0.7, 0.55
+	local t = 0
+	local angle = RAISED
+	local frozen = 0
+	local tapped = false
+	local nextSwingPending = false
+
+	local function nextSwing(faster)
+		t = 0
+		tapped = false
+		if faster then
+			fallT = math.max(0.32, fallT - 0.05)
+		end
+	end
+
+	fx:onTap(function()
+		if frozen > 0 or tapped then
+			return
+		end
+		local inFall = t >= raiseT
+		if not inFall then
+			-- 망치를 드는 중엔 헛스윙
+			tapped = true
+			fx:judge("weak")
+			frozen = 0.35
+			return
+		end
+		tapped = true
+		local q = quality(angle)
+		if q == "perfect" or q == "soft" or q == "hurt" then
+			impact.TextTransparency = 0
+			impact.TextSize = q == "perfect" and 44 or 30
+			Util.tween(impact, 0.4, { TextTransparency = 1 })
+			local s = target:FindFirstChildOfClass("UIScale") or new("UIScale", { Parent = target })
+			s.Scale = 1.15
+			Util.tween(s, 0.3, { Scale = 1 }, Enum.EasingStyle.Elastic)
+		end
+		fx:judge(q, q == "perfect" and "딱 맞았어!" or nil)
+		frozen = 0.5
+		nextSwingPending = q == "perfect"
+	end)
+
+	fx:onRender(function(dt)
+		if frozen > 0 then
+			frozen = frozen - dt
+			if frozen <= 0 then
+				nextSwing(nextSwingPending)
+				nextSwingPending = false
+			end
+			return
+		end
+		t = t + dt
+		if t < raiseT then
+			-- 들어 올리기 (위로 갈수록 느려짐)
+			local a = t / raiseT
+			angle = OVER + (RAISED - OVER) * (1 - (1 - a) * (1 - a))
+		else
+			local a = math.min(1, (t - raiseT) / fallT)
+			angle = RAISED + (OVER - RAISED) * a * a
+			if a >= 1 then
+				if not tapped then
+					fx:judge("miss")
+				end
+				nextSwing(false)
+			end
+		end
+		pivot.Rotation = angle
+		-- 뼈에 가까워지면 초록 표시가 커짐
+		local near = math.max(0, 1 - math.abs(angle) / 40)
+		spot.Size = UDim2.fromOffset(30 + near * 16, 30 + near * 16)
+		head.BackgroundColor3 = Color3.fromRGB(150, 156, 166):Lerp(Common.GREEN, near * near)
+	end)
+end
+
+return Swing
 ]]></ProtectedString></Properties></Item>
 </Item>
 </Item>
