@@ -163,6 +163,14 @@ setupExam = function(patient)
 	Hud.setChip("STEP 1 · SEARCH WRONG POINT", Color3.fromRGB(150, 50, 40))
 	Hud.setQueue("환자 " .. cur .. " / " .. N .. " · " .. data.who)
 	Hud.setHint("돋보기를 움직여 아픈 곳을 찾으세요 — 가까울수록 붉게 달아올라요. 찾았다 싶으면 클릭!")
+	-- 말풍선은 환자 머리 위를 따라다님
+	local head = patient.model:FindFirstChild("Head")
+	Hud.setBubbleAnchor(function()
+		if head and head.Parent then
+			return head.Position + Vector3.new(0, 0.8, 0)
+		end
+		return L.examCameraFocus
+	end)
 	Hud.showBubble(data.who, data.ko, data.en)
 end
 

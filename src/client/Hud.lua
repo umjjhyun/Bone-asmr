@@ -11,6 +11,7 @@ local FONT_REG = Enum.Font.Gotham
 local PANEL = Color3.fromRGB(24, 28, 34)
 local CREAM = Color3.fromRGB(255, 244, 222)
 
+local bubbleTail, bubbleAnchor, bubbleConn = nil, nil, nil
 local gui, chip, queueLabel, hint, bubble, statusLabel, fixButton, fadeFrame, flashFrame, fx
 local fixConn = nil
 local fixPulse = nil
@@ -110,67 +111,64 @@ function Hud.init(playerGui)
 		new("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }),
 	})
 
-	-- 환자 말풍선
+	-- 환자 말풍선: 환자 머리 옆에 따라다니는 작은 만화 말풍선
 	bubble = new("Frame", {
 		Name = "Bubble",
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 110),
-		Size = UDim2.new(0, 460, 0, 92),
+		AnchorPoint = Vector2.new(0, 1),
+		Size = UDim2.new(0, 250, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundColor3 = Color3.fromRGB(255, 255, 255),
 		Visible = false,
+		ZIndex = 3,
 		Parent = gui,
 	}, {
-		Util.corner(18),
-		Util.stroke(Color3.fromRGB(40, 40, 40), 3),
+		Util.corner(16),
+		Util.stroke(Color3.fromRGB(40, 40, 40), 2.5),
+		new("UIPadding", {
+			PaddingLeft = UDim.new(0, 12),
+			PaddingRight = UDim.new(0, 12),
+			PaddingTop = UDim.new(0, 8),
+			PaddingBottom = UDim.new(0, 10),
+		}),
+		new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 2) }),
 	})
-	new("TextLabel", {
-		Name = "Who",
-		Position = UDim2.new(0, 18, 0, 8),
-		Size = UDim2.new(1, -36, 0, 18),
-		BackgroundTransparency = 1,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		Font = FONT,
-		TextSize = 14,
-		TextColor3 = Color3.fromRGB(150, 110, 80),
-		Text = "",
-		Parent = bubble,
-	})
-	new("TextLabel", {
-		Name = "Ko",
-		Position = UDim2.new(0, 18, 0, 28),
-		Size = UDim2.new(1, -36, 0, 30),
-		BackgroundTransparency = 1,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		Font = FONT,
-		TextSize = 22,
-		TextScaled = false,
-		TextWrapped = true,
-		TextColor3 = Color3.fromRGB(30, 30, 30),
-		Text = "",
-		Parent = bubble,
-	})
-	new("TextLabel", {
-		Name = "En",
-		Position = UDim2.new(0, 18, 0, 60),
-		Size = UDim2.new(1, -36, 0, 22),
-		BackgroundTransparency = 1,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		FontFace = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Regular, Enum.FontStyle.Italic),
-		TextSize = 16,
-		TextColor3 = Color3.fromRGB(110, 110, 110),
-		Text = "",
-		Parent = bubble,
-	})
-	-- 말풍선 꼬리
-	new("Frame", {
-		Name = "Tail",
+	local function bubbleText(name, order, size, color, face)
+		return new("TextLabel", {
+			Name = name,
+			LayoutOrder = order,
+			Size = UDim2.new(1, 0, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundTransparency = 1,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextWrapped = true,
+			FontFace = face,
+			TextSize = size,
+			TextColor3 = color,
+			Text = "",
+			ZIndex = 4,
+			Parent = bubble,
+		})
+	end
+	bubbleText("Who", 1, 11, Color3.fromRGB(150, 110, 80), Font.fromEnum(FONT))
+	bubbleText("Ko", 2, 16, Color3.fromRGB(30, 30, 30), Font.fromEnum(FONT))
+	bubbleText(
+		"En",
+		3,
+		12,
+		Color3.fromRGB(110, 110, 110),
+		Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Regular, Enum.FontStyle.Italic)
+	)
+	-- 말풍선 꼬리 (머리 쪽을 가리킴). 말풍선 밖에 두어 레이아웃에 안 걸리게
+	bubbleTail = new("Frame", {
+		Name = "BubbleTail",
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 1, 0),
-		Size = UDim2.new(0, 20, 0, 20),
+		Size = UDim2.fromOffset(14, 14),
 		Rotation = 45,
 		BackgroundColor3 = Color3.fromRGB(255, 255, 255),
-		Parent = bubble,
-	})
+		Visible = false,
+		ZIndex = 2,
+		Parent = gui,
+	}, { Util.stroke(Color3.fromRGB(40, 40, 40), 2.5) })
 
 	-- Fix 버튼 (스케치의 빨간 Fix)
 	fixButton = new("TextButton", {
@@ -284,19 +282,63 @@ function Hud.setStatus(text, color)
 	end
 end
 
+-- 말풍선이 따라갈 대상 (월드 좌표를 돌려주는 함수, 보통 환자 머리)
+function Hud.setBubbleAnchor(fn)
+	bubbleAnchor = fn
+end
+
+local function placeBubble()
+	local camera = workspace.CurrentCamera
+	local vp = camera.ViewportSize
+	local w = bubble.AbsoluteSize.X
+	local h = bubble.AbsoluteSize.Y
+	local head = Vector2.new(vp.X * 0.5, vp.Y * 0.45)
+	if bubbleAnchor then
+		local p = camera:WorldToViewportPoint(bubbleAnchor())
+		head = Vector2.new(p.X, p.Y)
+	end
+	-- 머리의 오른쪽 위에 두되, 화면 밖으로 나가면 왼쪽 위로
+	local gap = 34
+	local x = head.X + 18
+	if x + w > vp.X - 10 then
+		x = head.X - 18 - w
+	end
+	x = math.clamp(x, 10, math.max(10, vp.X - w - 10))
+	-- 위쪽 칩(STEP 표시)과 겹치지 않게. clamp 의 최소가 최대보다 크면 오류라 min 으로 보호
+	local top = math.min(h + 105, vp.Y - 10)
+	local y = math.clamp(head.Y - gap, top, vp.Y - 10)
+	bubble.Position = UDim2.fromOffset(x, y)
+	-- 꼬리: 말풍선 아래 모서리에서 머리 쪽으로
+	local tailX = math.clamp(head.X, x + 18, x + w - 18)
+	bubbleTail.Position = UDim2.fromOffset(tailX, y)
+end
+
 function Hud.showBubble(who, ko, en)
 	bubble.Visible = true
+	bubbleTail.Visible = true
 	if who then
 		bubble.Who.Text = who
 	end
 	bubble.Ko.Text = ko or ""
 	bubble.En.Text = en and ("“" .. en .. "”") or ""
-	bubble.Size = UDim2.new(0, 460, 0, 92)
-	Util.tween(bubble, 0.25, { Size = UDim2.new(0, 470, 0, 94) }, Enum.EasingStyle.Back)
+	bubble.En.Visible = en ~= nil
+	if not bubbleConn then
+		bubbleConn = game:GetService("RunService").RenderStepped:Connect(placeBubble)
+	end
+	placeBubble()
+	-- 말할 때 톡 튀어나오는 느낌
+	local scale = bubble:FindFirstChildOfClass("UIScale") or new("UIScale", { Parent = bubble })
+	scale.Scale = 0.85
+	Util.tween(scale, 0.2, { Scale = 1 }, Enum.EasingStyle.Back)
 end
 
 function Hud.hideBubble()
 	bubble.Visible = false
+	bubbleTail.Visible = false
+	if bubbleConn then
+		bubbleConn:Disconnect()
+		bubbleConn = nil
+	end
 end
 
 ----------------------------------------------------------------
