@@ -56,6 +56,57 @@ function Sfx.loop(name, volume)
 	return s
 end
 
+-- 모든 소리를 미리 불러오고, 실패한 것을 onDone(실패 목록 문자열 또는 nil) 으로 알려줌
+function Sfx.preload(onDone)
+	local ContentProvider = game:GetService("ContentProvider")
+	local sounds = {}
+	local names = {}
+	for name, v in pairs(Config.Sounds) do
+		local ids = type(v) == "table" and v or { v }
+		for _, id in ipairs(ids) do
+			local snd = Instance.new("Sound")
+			snd.SoundId = id
+			snd.Parent = SoundService
+			table.insert(sounds, snd)
+			names[id] = name
+		end
+	end
+	task.spawn(function()
+		local failed = {}
+		local ok, err = pcall(function()
+			ContentProvider:PreloadAsync(sounds, function(contentId, status)
+				if status ~= Enum.AssetFetchStatus.Success then
+					table.insert(failed, (names[contentId] or "?") .. " " .. contentId .. " → " .. tostring(status))
+				end
+			end)
+		end)
+		if not ok then
+			table.insert(failed, "PreloadAsync 오류: " .. tostring(err))
+		end
+		-- 길이가 0이면 실제로는 못 불러온 것
+		for _, snd in ipairs(sounds) do
+			if snd.TimeLength <= 0 and not snd.IsLoaded then
+				local entry = (names[snd.SoundId] or "?") .. " " .. snd.SoundId .. " → 로드 안 됨"
+				local dup = false
+				for _, f in ipairs(failed) do
+					if string.find(f, snd.SoundId, 1, true) then
+						dup = true
+					end
+				end
+				if not dup then
+					table.insert(failed, entry)
+				end
+			end
+			snd:Destroy()
+		end
+		if #failed > 0 then
+			onDone(table.concat(failed, "\n"))
+		else
+			onDone(nil)
+		end
+	end)
+end
+
 -- 크랙음: 여러 변형 중 하나 + 피치 살짝 랜덤
 function Sfx.crack(power)
 	Sfx.play("crack", 0.9 * (power or 1), 0.94 + math.random() * 0.12)

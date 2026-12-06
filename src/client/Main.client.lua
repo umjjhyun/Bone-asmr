@@ -320,6 +320,17 @@ end
 ----------------------------------------------------------------
 Hud.init(playerGui)
 
+-- 소리 미리 불러오기 (실패하면 이유를 화면에 표시)
+local soundError = nil
+Sfx.preload(function(failed)
+	soundError = failed
+	if failed then
+		Hud.showError("소리를 불러오지 못했어요:\n" .. failed)
+	else
+		print("[BoneASMR] 소리 불러오기 성공")
+	end
+end)
+
 -- 침대의 [E] 버튼
 task.spawn(function()
 	local clinic = workspace:WaitForChild("Clinic")
@@ -364,6 +375,10 @@ Title.run(playerGui, ready, function()
 	char:PivotTo(CFrame.lookAt(L.spawn + Vector3.new(0, 3, -10), L.spawn + Vector3.new(0, 3, -30)))
 	enterClinic()
 	Hud.fade(0, 0.6)
+	-- 타이틀 화면에 가려졌을 수 있으니 한 번 더 표시
+	if soundError then
+		Hud.showError("소리를 불러오지 못했어요:\n" .. soundError)
+	end
 end)
 
 -- 캐릭터가 다시 생기면(사망 등) 1인칭 유지
