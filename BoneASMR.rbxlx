@@ -1,0 +1,2769 @@
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
+<Item class="ReplicatedStorage" referent="RBX00000003"><Properties><string name="Name">ReplicatedStorage</string></Properties><Item class="Folder" referent="RBX00000002"><Properties><string name="Name">Shared</string></Properties><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">Config</string><ProtectedString name="Source"><![CDATA[-- 게임 전체에서 쓰는 수치와 데이터 (서버/클라이언트 공용)
+-- 조작 수치는 웹 프로토타입(docs/prototype/index.html)에서 그대로 가져옴
+
+local Config = {}
+
+----------------------------------------------------------------
+-- 교정(Fix) 수치
+----------------------------------------------------------------
+Config.TH0 = 24 -- 시작 정렬 오차(도)
+Config.TH0_RANDOM = 0.08 -- ±8% 랜덤
+Config.CURED_AT = 0.6 -- 이 값 이하가 되면 완치
+Config.TENSION_BASE = 0.42 -- 압력 증가: dt * (BASE + GROW * tension)
+Config.TENSION_GROW = 0.28
+Config.WEAK_MIN = 0.35 -- 이보다 약하면 변화 없음
+Config.WIN0 = 0.68 -- 완벽 구간 시작
+Config.WIN1 = 0.88 -- 완벽 구간 끝 (넘으면 과압)
+Config.SOFT_FIX = 3.5 -- 약한 교정: -3.5도
+Config.PERFECT_FIX = 8.5 -- 완벽 교정: -8.5도
+Config.OVER_PENALTY = 3 -- 과압: +3도 (최대 TH0 * 1.2)
+
+----------------------------------------------------------------
+-- 아픈 곳 찾기 수치 (화면 픽셀 기준, 프로토타입은 960px 폭 기준)
+----------------------------------------------------------------
+Config.HIT_SLACK = 8 -- 정답 반경 + 8px 까지 정답
+Config.HEAT_FALLOFF = 300 -- heat = clamp(1 - (거리 - 반경) / 300, 0, 1)
+Config.REF_WIDTH = 960 -- 픽셀 수치를 화면 폭에 맞춰 늘리기 위한 기준 폭
+Config.PAIN_RADIUS_STUDS = 0.55 -- 정답 반경(월드 기준)
+Config.PAIN_RADIUS_MIN_PX = 26
+
+----------------------------------------------------------------
+-- 별점: 실수(과압 + 오답) 합계
+----------------------------------------------------------------
+function Config.starsFor(mistakes)
+	if mistakes <= 2 then
+		return 3
+	elseif mistakes <= 6 then
+		return 2
+	end
+	return 1
+end
+
+----------------------------------------------------------------
+-- 환자 5명
+-- joint: 아픈 곳 위치(Attachment)와 틀어지는 관절(Motor6D)
+--        침대에 누우면 몸 왼쪽이 카메라를 향하므로 Left 관절을 씀
+-- fix:   교정 방식. 지금은 "hold"(꾹 눌렀다 떼기) 하나뿐.
+--        나중에 부위/환자마다 다른 방식을 src/client/fix/ 에 추가하면 됨
+----------------------------------------------------------------
+local function rgb(hex)
+	return Color3.fromHex(hex)
+end
+
+Config.Patients = {
+	{
+		who = "등산 다녀온 아저씨",
+		ko = "다리가 아파요… 무릎이 시큰거려요.",
+		en = "My leg hurts.",
+		part = "무릎 · Knee",
+		done = "오오… 다리가 가벼워졌어요!",
+		skin = rgb("#e9b999"),
+		shirt = rgb("#4d7fb8"),
+		pants = rgb("#3a4252"),
+		hair = rgb("#2b2622"),
+		joint = { part = "LeftLowerLeg", attachment = "LeftKneeRigAttachment", motor = "LeftKnee", axis = "X" },
+		fix = "hold",
+	},
+	{
+		who = "야근하는 직장인",
+		ko = "어깨가 안 올라가요…",
+		en = "My shoulder is stuck.",
+		part = "어깨 · Shoulder",
+		done = "어깨가 날아갈 것 같아요!",
+		skin = rgb("#efc7a6"),
+		shirt = rgb("#8a5fb0"),
+		pants = rgb("#2e3340"),
+		hair = rgb("#1f1a17"),
+		joint = {
+			part = "LeftUpperArm",
+			attachment = "LeftShoulderRigAttachment",
+			motor = "LeftShoulder",
+			axis = "Z",
+		},
+		fix = "hold",
+	},
+	{
+		who = "거북목 대학생",
+		ko = "목이 뻣뻣해서 고개를 못 돌려요.",
+		en = "My neck is stiff.",
+		part = "목 · Neck",
+		done = "와, 고개가 돌아가요!",
+		skin = rgb("#f0cdb0"),
+		shirt = rgb("#c9594f"),
+		pants = rgb("#3d4a5c"),
+		hair = rgb("#3a2a1c"),
+		joint = { part = "Head", attachment = "NeckRigAttachment", motor = "Neck", axis = "Y" },
+		fix = "hold",
+	},
+	{
+		who = "이사 도운 아주머니",
+		ko = "허리가 끊어질 것 같아요.",
+		en = "My lower back is killing me.",
+		part = "허리 · Lower back",
+		done = "아이고 시원해라, 십 년은 젊어졌네!",
+		skin = rgb("#e6b490"),
+		shirt = rgb("#4aa08a"),
+		pants = rgb("#5a4a6a"),
+		hair = rgb("#4a3a32"),
+		joint = { part = "UpperTorso", attachment = "WaistRigAttachment", motor = "Waist", axis = "Z" },
+		fix = "hold",
+	},
+	{
+		who = "축구하다 삐끗한 청년",
+		ko = "발목이 시큰거려요.",
+		en = "My ankle hurts.",
+		part = "발목 · Ankle",
+		done = "다시 뛸 수 있겠어요!",
+		skin = rgb("#d9a07a"),
+		shirt = rgb("#e0a82e"),
+		pants = rgb("#2f4f7a"),
+		hair = rgb("#17130f"),
+		joint = { part = "LeftFoot", attachment = "LeftAnkleRigAttachment", motor = "LeftAnkle", axis = "Z" },
+		fix = "hold",
+	},
+}
+
+----------------------------------------------------------------
+-- 맵 배치 (서버 MapBuilder와 클라이언트가 같이 씀)
+----------------------------------------------------------------
+local FLOOR = 0.2
+Config.Layout = {
+	floorY = FLOOR,
+	-- 침대: x 방향으로 길게, 머리는 +x 쪽
+	bedCenter = Vector3.new(16, FLOOR, -25),
+	bedSize = Vector3.new(10, 2.8, 4.2),
+	-- 의사(플레이어)가 서는 자리 (진찰 카메라 뒤쪽이라 화면에 안 걸림)
+	doctorSpot = CFrame.lookAt(Vector3.new(16, FLOOR + 3, -15), Vector3.new(16, FLOOR + 3, -25)),
+	-- 줄 선 환자 위치 (1번이 맨 앞). 모두 침대 쪽(-z)을 봄
+	queue = {
+		Vector3.new(9, FLOOR, -15),
+		Vector3.new(9, FLOOR, -11.5),
+		Vector3.new(9, FLOOR, -8),
+		Vector3.new(9, FLOOR, -4.5),
+		Vector3.new(9, FLOOR, -1),
+	},
+	-- 진찰 카메라 (침대 위에서 내려다봄)
+	examCameraPos = Vector3.new(16.5, FLOOR + 12.5, -16.5),
+	examCameraFocus = Vector3.new(16.5, FLOOR + 3, -25),
+	-- 타이틀 화면에서 보여줄 건물 정면
+	titleCameraPos = Vector3.new(-14, 9, 42),
+	titleCameraFocus = Vector3.new(0, 10, 8),
+	spawn = Vector3.new(0, FLOOR, 32),
+}
+
+return Config
+]]></ProtectedString></Properties></Item>
+</Item>
+</Item>
+<Item class="ServerScriptService" referent="RBX00000008"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Folder" referent="RBX00000007"><Properties><string name="Name">Server</string></Properties><Item class="Script" referent="RBX00000004"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[-- 서버 시작점: 맵/환자 템플릿 생성, 캐릭터 스폰, 기록 저장
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local DataStoreService = game:GetService("DataStoreService")
+
+-- 맵이 만들어지기 전에 캐릭터가 떨어지지 않도록 직접 스폰
+Players.CharacterAutoLoads = false
+
+local MapBuilder = require(script.Parent:WaitForChild("MapBuilder"))
+local PatientFactory = require(script.Parent:WaitForChild("PatientFactory"))
+
+local remotes = Instance.new("Folder")
+remotes.Name = "Remotes"
+local dayFinished = Instance.new("RemoteEvent")
+dayFinished.Name = "DayFinished"
+dayFinished.Parent = remotes
+remotes.Parent = ReplicatedStorage
+
+MapBuilder.build()
+PatientFactory.build()
+
+----------------------------------------------------------------
+-- 기록 (치료한 환자 수, 최고 별점). 스튜디오에서 API 접근이 꺼져 있으면 저장만 건너뜀
+----------------------------------------------------------------
+local store = nil
+pcall(function()
+	store = DataStoreService:GetDataStore("BoneASMR_v1")
+end)
+
+local function load(player)
+	local data = { cured = 0, bestStars = 0 }
+	if store then
+		local ok, saved = pcall(function()
+			return store:GetAsync("p_" .. player.UserId)
+		end)
+		if ok and type(saved) == "table" then
+			data.cured = tonumber(saved.cured) or 0
+			data.bestStars = tonumber(saved.bestStars) or 0
+		end
+	end
+	return data
+end
+
+local function save(player, data)
+	if not store then
+		return
+	end
+	pcall(function()
+		store:SetAsync("p_" .. player.UserId, data)
+	end)
+end
+
+local playerData = {}
+
+local function onPlayerAdded(player)
+	local data = load(player)
+	playerData[player] = data
+
+	local stats = Instance.new("Folder")
+	stats.Name = "leaderstats"
+	local cured = Instance.new("IntValue")
+	cured.Name = "치료"
+	cured.Value = data.cured
+	cured.Parent = stats
+	local best = Instance.new("IntValue")
+	best.Name = "최고별"
+	best.Value = data.bestStars
+	best.Parent = stats
+	stats.Parent = player
+
+	-- 자동 스폰을 껐으므로 죽으면 직접 다시 스폰
+	player.CharacterAdded:Connect(function(character)
+		local humanoid = character:WaitForChild("Humanoid")
+		humanoid.Died:Connect(function()
+			task.delay(3, function()
+				if player.Parent and player.Character == character then
+					player:LoadCharacter()
+				end
+			end)
+		end)
+	end)
+	player:LoadCharacter()
+end
+
+Players.PlayerAdded:Connect(onPlayerAdded)
+for _, p in ipairs(Players:GetPlayers()) do
+	task.spawn(onPlayerAdded, p)
+end
+
+Players.PlayerRemoving:Connect(function(player)
+	local data = playerData[player]
+	if data then
+		save(player, data)
+	end
+	playerData[player] = nil
+end)
+
+-- 클라이언트가 하루 진료(환자 5명)를 끝냈을 때
+local lastReport = {}
+dayFinished.OnServerEvent:Connect(function(player, stars, curedCount)
+	-- 간단한 검증: 값 범위와 너무 잦은 호출 막기
+	if type(stars) ~= "number" or type(curedCount) ~= "number" then
+		return
+	end
+	local now = os.clock()
+	if lastReport[player] and now - lastReport[player] < 20 then
+		return
+	end
+	lastReport[player] = now
+	stars = math.clamp(math.floor(stars), 1, 3)
+	curedCount = math.clamp(math.floor(curedCount), 0, 5)
+
+	local data = playerData[player]
+	if not data then
+		return
+	end
+	data.cured = data.cured + curedCount
+	data.bestStars = math.max(data.bestStars, stars)
+	local ls = player:FindFirstChild("leaderstats")
+	if ls then
+		ls["치료"].Value = data.cured
+		ls["최고별"].Value = data.bestStars
+	end
+	save(player, data)
+end)
+]]></ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX00000005"><Properties><string name="Name">MapBuilder</string><ProtectedString name="Source"><![CDATA[-- 한의원 맵을 코드로 만든다. (스튜디오에서 직접 꾸미고 싶으면
+-- 플레이 중 생성된 workspace.Clinic 을 복사해 붙여넣고 이 스크립트를 끄면 됨)
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Lighting = game:GetService("Lighting")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local L = Config.Layout
+
+local MapBuilder = {}
+
+local WOOD = Color3.fromRGB(150, 104, 66)
+local WOOD_DARK = Color3.fromRGB(98, 64, 40)
+local WOOD_LIGHT = Color3.fromRGB(196, 150, 104)
+local WALL = Color3.fromRGB(239, 228, 206)
+local WALL_OUT = Color3.fromRGB(214, 199, 174)
+local MINT = Color3.fromRGB(170, 214, 196)
+
+local function part(parent, props)
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Material = Enum.Material.SmoothPlastic
+	for k, v in pairs(props) do
+		p[k] = v
+	end
+	p.Parent = parent
+	return p
+end
+
+-- 아래쪽 면 기준으로 놓기 (y = 바닥 높이)
+local function block(parent, name, size, x, y, z, color, material)
+	return part(parent, {
+		Name = name,
+		Size = size,
+		Position = Vector3.new(x, y + size.Y / 2, z),
+		Color = color,
+		Material = material or Enum.Material.SmoothPlastic,
+	})
+end
+
+local function surfaceText(p, face, text, color, bg, font)
+	local sg = Instance.new("SurfaceGui")
+	sg.Face = face
+	sg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	sg.PixelsPerStud = 40
+	sg.LightInfluence = 0.4
+	sg.Parent = p
+	local t = Instance.new("TextLabel")
+	t.Size = UDim2.fromScale(1, 1)
+	t.BackgroundTransparency = bg and 0 or 1
+	if bg then
+		t.BackgroundColor3 = bg
+	end
+	t.Text = text
+	t.TextScaled = true
+	t.Font = font or Enum.Font.GothamBold
+	t.TextColor3 = color
+	t.Parent = sg
+	return t
+end
+
+local function lamp(parent, x, z)
+	local y = 16 - 0.4
+	local p = part(parent, {
+		Name = "Lamp",
+		Size = Vector3.new(4, 0.3, 4),
+		Position = Vector3.new(x, y, z),
+		Color = Color3.fromRGB(255, 246, 225),
+		Material = Enum.Material.Neon,
+		CastShadow = false,
+	})
+	local light = Instance.new("PointLight")
+	light.Range = 26
+	light.Brightness = 1.1
+	light.Color = Color3.fromRGB(255, 232, 196)
+	light.Shadows = true
+	light.Parent = p
+end
+
+local function plant(parent, x, z)
+	local f = L.floorY
+	part(parent, {
+		Name = "Pot",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(2, 1.6, 1.6),
+		CFrame = CFrame.new(x, f + 1, z) * CFrame.Angles(0, 0, math.rad(90)),
+		Color = Color3.fromRGB(120, 72, 50),
+	})
+	part(parent, {
+		Name = "Leaves",
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.new(3, 3, 3),
+		Position = Vector3.new(x, f + 3.4, z),
+		Color = Color3.fromRGB(78, 140, 82),
+		Material = Enum.Material.Grass,
+	})
+end
+
+local function tree(parent, x, z)
+	part(parent, {
+		Name = "Trunk",
+		Size = Vector3.new(1.4, 8, 1.4),
+		Position = Vector3.new(x, 4, z),
+		Color = WOOD_DARK,
+		Material = Enum.Material.Wood,
+	})
+	part(parent, {
+		Name = "Crown",
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.new(7, 7, 7),
+		Position = Vector3.new(x, 10, z),
+		Color = Color3.fromRGB(88, 150, 84),
+		Material = Enum.Material.Grass,
+	})
+end
+
+local HERBS = { "당귀", "감초", "인삼", "황기", "천궁", "작약", "숙지황", "백출", "복령", "진피", "계지", "대추" }
+
+local function herbCabinet(parent)
+	local model = Instance.new("Model")
+	model.Name = "HerbCabinet"
+	model.Parent = parent
+	local f = L.floorY
+	local cx, cz = -13, -38.6
+	local w, h, d = 18, 9, 2
+	block(model, "Body", Vector3.new(w, h, d), cx, f, cz, WOOD_DARK, Enum.Material.Wood)
+	local cols, rows = 9, 7
+	local dw, dh = (w - 0.6) / cols, (h - 0.6) / rows
+	local frontZ = cz + d / 2
+	local n = 0
+	for r = 0, rows - 1 do
+		for c = 0, cols - 1 do
+			n = n + 1
+			local x = cx - w / 2 + 0.3 + dw * (c + 0.5)
+			local y = f + 0.3 + dh * (r + 0.5)
+			local drawer = part(model, {
+				Name = "Drawer",
+				Size = Vector3.new(dw - 0.15, dh - 0.15, 0.2),
+				Position = Vector3.new(x, y, frontZ + 0.1),
+				Color = WOOD_LIGHT,
+				Material = Enum.Material.Wood,
+			})
+			part(model, {
+				Name = "Knob",
+				Size = Vector3.new(0.25, 0.25, 0.25),
+				Position = Vector3.new(x, y - dh * 0.18, frontZ + 0.3),
+				Color = Color3.fromRGB(205, 170, 90),
+				Material = Enum.Material.Metal,
+			})
+			-- 서랍 위쪽에 약재 이름표
+			local label = part(model, {
+				Name = "Label",
+				Size = Vector3.new(dw * 0.62, dh * 0.3, 0.05),
+				Position = Vector3.new(x, y + dh * 0.17, frontZ + 0.23),
+				Color = Color3.fromRGB(245, 236, 212),
+				CastShadow = false,
+			})
+			surfaceText(label, Enum.NormalId.Back, HERBS[(n - 1) % #HERBS + 1], Color3.fromRGB(70, 40, 28))
+		end
+	end
+	-- 위에 놓인 약탕기/저울 느낌의 소품
+	block(model, "Top", Vector3.new(w + 0.6, 0.4, d + 0.4), cx, f + h, cz, WOOD, Enum.Material.Wood)
+	part(model, {
+		Name = "Jar",
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.new(1.6, 1.6, 1.6),
+		Position = Vector3.new(cx - 6, f + h + 1.2, cz),
+		Color = Color3.fromRGB(84, 60, 44),
+	})
+	part(model, {
+		Name = "Jar",
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.new(1.2, 1.2, 1.2),
+		Position = Vector3.new(cx + 5, f + h + 1, cz),
+		Color = Color3.fromRGB(150, 60, 50),
+	})
+	return model
+end
+
+local function treatmentBed(parent)
+	local model = Instance.new("Model")
+	model.Name = "TreatmentBed"
+	model.Parent = parent
+	local c, s = L.bedCenter, L.bedSize
+	local f = L.floorY
+	-- 다리 4개
+	for _, sx in ipairs({ -1, 1 }) do
+		for _, sz in ipairs({ -1, 1 }) do
+			block(
+				model,
+				"Leg",
+				Vector3.new(0.5, s.Y - 0.8, 0.5),
+				c.X + sx * (s.X / 2 - 0.5),
+				f,
+				c.Z + sz * (s.Z / 2 - 0.5),
+				Color3.fromRGB(180, 184, 190),
+				Enum.Material.Metal
+			)
+		end
+	end
+	local frame = block(
+		model,
+		"Frame",
+		Vector3.new(s.X, 0.4, s.Z),
+		c.X,
+		f + s.Y - 0.8,
+		c.Z,
+		Color3.fromRGB(180, 184, 190),
+		Enum.Material.Metal
+	)
+	local mattress = block(
+		model,
+		"Mattress",
+		Vector3.new(s.X - 0.2, 0.6, s.Z - 0.2),
+		c.X,
+		f + s.Y - 0.4,
+		c.Z,
+		MINT,
+		Enum.Material.Fabric
+	)
+	-- 얼굴 구멍 대신 베개
+	block(
+		model,
+		"Pillow",
+		Vector3.new(1.6, 0.35, 2.6),
+		c.X + s.X / 2 - 1.2,
+		f + s.Y + 0.2,
+		c.Z,
+		Color3.fromRGB(250, 250, 245),
+		Enum.Material.Fabric
+	)
+	-- 진료 시작 버튼 (ProximityPrompt)
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "CallPrompt"
+	prompt.ActionText = "다음 환자 부르기"
+	prompt.ObjectText = "진료 침대"
+	prompt.KeyboardKeyCode = Enum.KeyCode.E
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = 12
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = mattress
+	-- 옆 작은 탁자
+	block(model, "SideTable", Vector3.new(2.4, 3, 2.4), c.X - s.X / 2 - 2, f, c.Z - 0.5, WOOD, Enum.Material.Wood)
+	part(model, {
+		Name = "Towel",
+		Size = Vector3.new(1.8, 0.3, 1.2),
+		Position = Vector3.new(c.X - s.X / 2 - 2, f + 3.15, c.Z - 0.5),
+		Color = Color3.fromRGB(255, 255, 255),
+		Material = Enum.Material.Fabric,
+	})
+	return model
+end
+
+local function poster(parent, text, sub, x, y, z, ry)
+	local p = part(parent, {
+		Name = "Poster",
+		Size = Vector3.new(5, 6.5, 0.1),
+		CFrame = CFrame.new(x, y, z) * CFrame.Angles(0, math.rad(ry), 0),
+		Color = Color3.fromRGB(250, 246, 236),
+		CastShadow = false,
+	})
+	local sg = Instance.new("SurfaceGui")
+	sg.Face = Enum.NormalId.Back
+	sg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	sg.PixelsPerStud = 40
+	sg.LightInfluence = 0.4
+	sg.Parent = p
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.fromScale(1, 0.2)
+	title.BackgroundTransparency = 1
+	title.Text = text
+	title.TextScaled = true
+	title.Font = Enum.Font.GothamBold
+	title.TextColor3 = Color3.fromRGB(150, 50, 40)
+	title.Parent = sg
+	-- 사람 모양 실루엣 + 점 (경혈도 느낌)
+	local body = Instance.new("TextLabel")
+	body.Position = UDim2.fromScale(0, 0.18)
+	body.Size = UDim2.fromScale(1, 0.68)
+	body.BackgroundTransparency = 1
+	body.Text = "🧍"
+	body.TextScaled = true
+	body.TextColor3 = Color3.fromRGB(120, 90, 70)
+	body.Parent = sg
+	local s = Instance.new("TextLabel")
+	s.Position = UDim2.fromScale(0, 0.86)
+	s.Size = UDim2.fromScale(1, 0.12)
+	s.BackgroundTransparency = 1
+	s.Text = sub
+	s.TextScaled = true
+	s.Font = Enum.Font.Gotham
+	s.TextColor3 = Color3.fromRGB(90, 70, 60)
+	s.Parent = sg
+end
+
+function MapBuilder.build()
+	local old = workspace:FindFirstChild("Clinic")
+	if old then
+		old:Destroy()
+	end
+	local root = Instance.new("Folder")
+	root.Name = "Clinic"
+	root.Parent = workspace
+
+	local f = L.floorY
+
+	----------------------------------------------------------------
+	-- 바깥: 땅, 길, 나무
+	----------------------------------------------------------------
+	part(root, {
+		Name = "Ground",
+		Size = Vector3.new(400, 1, 400),
+		Position = Vector3.new(0, -0.5, 0),
+		Color = Color3.fromRGB(110, 150, 90),
+		Material = Enum.Material.Grass,
+	})
+	part(root, {
+		Name = "Road",
+		Size = Vector3.new(400, 0.1, 14),
+		Position = Vector3.new(0, 0.05, 50),
+		Color = Color3.fromRGB(70, 72, 78),
+		Material = Enum.Material.Asphalt,
+	})
+	part(root, {
+		Name = "Path",
+		Size = Vector3.new(8, 0.1, 33),
+		Position = Vector3.new(0, 0.1, 27),
+		Color = Color3.fromRGB(200, 190, 170),
+		Material = Enum.Material.Slate,
+	})
+	for _, pos in ipairs({ { -40, 20 }, { 40, 18 }, { -45, -20 }, { 45, -30 }, { -28, 30 }, { 30, 32 } }) do
+		tree(root, pos[1], pos[2])
+	end
+
+	local spawn = Instance.new("SpawnLocation")
+	spawn.Name = "Spawn"
+	spawn.Anchored = true
+	spawn.Size = Vector3.new(6, 0.2, 6)
+	spawn.Position = L.spawn
+	spawn.Transparency = 1
+	spawn.CanCollide = false
+	spawn.Neutral = true
+	spawn.Duration = 0
+	spawn.Parent = root
+	local decal = spawn:FindFirstChildOfClass("Decal")
+	if decal then
+		decal:Destroy()
+	end
+
+	----------------------------------------------------------------
+	-- 건물 (x -30..30, z -40..10, 높이 16)
+	----------------------------------------------------------------
+	local building = Instance.new("Model")
+	building.Name = "Building"
+	building.Parent = root
+	block(building, "Floor", Vector3.new(60, f, 50), 0, 0, -15, WOOD, Enum.Material.WoodPlanks)
+	block(building, "WallBack", Vector3.new(62, 16, 1), 0, 0, -40.5, WALL)
+	block(building, "WallLeft", Vector3.new(1, 16, 50), -30.5, 0, -15, WALL)
+	block(building, "WallRight", Vector3.new(1, 16, 50), 30.5, 0, -15, WALL)
+	block(building, "WallFrontL", Vector3.new(26.5, 16, 1), -17.25, 0, 10.5, WALL_OUT)
+	block(building, "WallFrontR", Vector3.new(26.5, 16, 1), 17.25, 0, 10.5, WALL_OUT)
+	block(building, "Lintel", Vector3.new(8, 6, 1), 0, 10, 10.5, WALL_OUT)
+	block(building, "Roof", Vector3.new(64, 1, 54), 0, 16, -15, Color3.fromRGB(90, 70, 60))
+	-- 기와 처마 느낌
+	block(building, "Eave", Vector3.new(66, 0.8, 3), 0, 15.6, 12, Color3.fromRGB(60, 62, 70), Enum.Material.Slate)
+	-- 문틀
+	block(building, "DoorFrameL", Vector3.new(0.6, 10, 1.4), -4.3, 0, 10.5, WOOD_DARK, Enum.Material.Wood)
+	block(building, "DoorFrameR", Vector3.new(0.6, 10, 1.4), 4.3, 0, 10.5, WOOD_DARK, Enum.Material.Wood)
+	block(building, "DoorFrameT", Vector3.new(9.2, 0.6, 1.4), 0, 9.7, 10.5, WOOD_DARK, Enum.Material.Wood)
+	-- 창문
+	for _, x in ipairs({ -18, 18 }) do
+		part(building, {
+			Name = "Window",
+			Size = Vector3.new(8, 5, 0.2),
+			Position = Vector3.new(x, 7, 11.05),
+			Color = Color3.fromRGB(170, 210, 230),
+			Material = Enum.Material.Glass,
+			Transparency = 0.3,
+		})
+	end
+	-- 안쪽 벽 아래 나무 몰딩
+	block(building, "Wainscot", Vector3.new(60, 3, 0.3), 0, f, -39.85, WOOD, Enum.Material.Wood)
+
+	----------------------------------------------------------------
+	-- 간판 「한의원」 + 십자
+	----------------------------------------------------------------
+	local sign = block(building, "Sign", Vector3.new(22, 4.2, 0.8), 0, 10.8, 11.4, Color3.fromRGB(40, 60, 52))
+	surfaceText(sign, Enum.NormalId.Back, "한 의 원", Color3.fromRGB(255, 244, 214))
+	local crossBox = block(building, "CrossBox", Vector3.new(5, 5, 0.8), 0, 16.6, 11.4, Color3.fromRGB(250, 250, 250))
+	block(building, "CrossV", Vector3.new(1.3, 4, 0.3), 0, 17.1, 11.9, Color3.fromRGB(210, 40, 40), Enum.Material.Neon)
+	block(building, "CrossH", Vector3.new(4, 1.3, 0.3), 0, 18.45, 11.9, Color3.fromRGB(210, 40, 40), Enum.Material.Neon)
+
+	----------------------------------------------------------------
+	-- 실내
+	----------------------------------------------------------------
+	local interior = Instance.new("Folder")
+	interior.Name = "Interior"
+	interior.Parent = root
+
+	herbCabinet(interior)
+	treatmentBed(interior)
+
+	-- 접수 데스크
+	local desk = block(interior, "Desk", Vector3.new(10, 3.6, 3), -16, f, 1, WOOD, Enum.Material.Wood)
+	block(interior, "DeskTop", Vector3.new(10.6, 0.3, 3.6), -16, f + 3.6, 1, WOOD_LIGHT, Enum.Material.Wood)
+	local deskSign = part(interior, {
+		Name = "DeskSign",
+		Size = Vector3.new(4, 1.2, 0.1),
+		Position = Vector3.new(-16, f + 2.2, 2.56),
+		Color = Color3.fromRGB(250, 246, 236),
+	})
+	surfaceText(deskSign, Enum.NormalId.Back, "접 수", Color3.fromRGB(90, 50, 30))
+
+	-- 대기 의자 (줄 옆)
+	for i = 0, 3 do
+		local z = -12 + i * 3.2
+		block(interior, "Seat", Vector3.new(2.4, 1.8, 2.4), 27.5, f, z, Color3.fromRGB(120, 160, 150))
+		block(interior, "SeatBack", Vector3.new(0.5, 2.4, 2.4), 28.9, f + 1.8, z, Color3.fromRGB(100, 140, 130))
+	end
+
+	-- 바닥에 줄 서는 자리 표시
+	for i, pos in ipairs(L.queue) do
+		local mark = part(interior, {
+			Name = "QueueMark" .. i,
+			Size = Vector3.new(2.6, 0.05, 2.6),
+			Position = pos + Vector3.new(0, 0.03, 0),
+			Color = Color3.fromRGB(230, 200, 120),
+			CanCollide = false,
+			CastShadow = false,
+		})
+	end
+
+	-- 칸막이 (진료 공간)
+	block(interior, "Partition", Vector3.new(0.4, 7, 12), 4, f, -30, Color3.fromRGB(240, 236, 226))
+
+	poster(interior, "경혈도", "Acupoints", 24, f + 6, -39.9, 0)
+	poster(interior, "척추 건강", "Spine care", 29.9, f + 6, -28, -90)
+
+	plant(interior, -27, 7)
+	plant(interior, 27, 7)
+	plant(interior, -27, -37)
+
+	for _, x in ipairs({ -15, 0, 15 }) do
+		for _, z in ipairs({ -30, -15, 0 }) do
+			lamp(interior, x, z)
+		end
+	end
+
+	----------------------------------------------------------------
+	-- 조명
+	----------------------------------------------------------------
+	Lighting.ClockTime = 14.5
+	Lighting.Brightness = 2
+	Lighting.Ambient = Color3.fromRGB(95, 85, 75)
+	Lighting.OutdoorAmbient = Color3.fromRGB(140, 130, 120)
+	Lighting.EnvironmentDiffuseScale = 0.6
+	Lighting.EnvironmentSpecularScale = 0.3
+
+	return root
+end
+
+return MapBuilder
+]]></ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX00000006"><Properties><string name="Name">PatientFactory</string><ProtectedString name="Source"><![CDATA[-- 환자 NPC(R15) 템플릿을 만들어 ReplicatedStorage.PatientTemplates 에 넣는다.
+-- 클라이언트가 이 템플릿을 복제해서 자기 화면에서만 쓰는 구조
+-- (1인용 → 나중에 여러 명이 해도 서로 환자가 겹치지 않음)
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+
+local PatientFactory = {}
+
+local function addHair(model, color)
+	local head = model:FindFirstChild("Head")
+	if not head then
+		return
+	end
+	local hair = Instance.new("Part")
+	hair.Name = "Hair"
+	hair.Size = Vector3.new(1, 1, 1)
+	hair.Color = color
+	hair.Material = Enum.Material.SmoothPlastic
+	hair.CanCollide = false
+	hair.Massless = true
+	local mesh = Instance.new("SpecialMesh")
+	mesh.MeshType = Enum.MeshType.Sphere
+	mesh.Scale = Vector3.new(1.3, 0.75, 1.3)
+	mesh.Parent = hair
+	hair.CFrame = head.CFrame * CFrame.new(0, head.Size.Y * 0.32, 0.08)
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = head
+	weld.Part1 = hair
+	weld.Parent = hair
+	hair.Parent = model
+end
+
+local function makePatient(index, data)
+	local desc = Instance.new("HumanoidDescription")
+	desc.HeadColor = data.skin
+	desc.LeftArmColor = data.skin
+	desc.RightArmColor = data.skin
+	desc.TorsoColor = data.shirt
+	desc.LeftLegColor = data.pants
+	desc.RightLegColor = data.pants
+
+	local ok, model = pcall(function()
+		return Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)
+	end)
+	if not ok or not model then
+		warn("[BoneASMR] 환자 모델 생성 실패:", model)
+		return nil
+	end
+
+	model.Name = "Patient" .. index
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	humanoid.DisplayName = data.who
+	humanoid.NameDisplayDistance = 40
+	humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+
+	local head = model:FindFirstChild("Head")
+	if head and not head:FindFirstChildOfClass("Decal") then
+		local face = Instance.new("Decal")
+		face.Name = "face"
+		face.Texture = "rbxasset://textures/face.png"
+		face.Face = Enum.NormalId.Front
+		face.Parent = head
+	end
+	addHair(model, data.hair)
+
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.CanCollide = false
+		end
+	end
+	model:SetAttribute("PatientIndex", index)
+	return model
+end
+
+function PatientFactory.build()
+	local folder = ReplicatedStorage:FindFirstChild("PatientTemplates")
+	if folder then
+		folder:Destroy()
+	end
+	folder = Instance.new("Folder")
+	folder.Name = "PatientTemplates"
+
+	for i, data in ipairs(Config.Patients) do
+		local model = makePatient(i, data)
+		if model then
+			model.Parent = folder
+		end
+	end
+	folder:SetAttribute("Count", #folder:GetChildren())
+	folder.Parent = ReplicatedStorage
+	return folder
+end
+
+return PatientFactory
+]]></ProtectedString></Properties></Item>
+</Item>
+</Item>
+<Item class="StarterPlayer" referent="RBX00000014"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX00000013"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX00000012"><Properties><string name="Name">Client</string></Properties><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">CamCtl</string><ProtectedString name="Source"><![CDATA[-- 진찰/교정 때 쓰는 고정 카메라 + 흔들림
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local CamCtl = {}
+
+local camera = workspace.CurrentCamera
+local active = false
+local base = CFrame.new()
+local from, to, moveT, moveDur = nil, nil, 0, 0
+local shake = 0
+local conn = nil
+
+local function ease(a)
+	return 1 - (1 - a) * (1 - a) * (1 - a)
+end
+
+local function step(dt)
+	camera = workspace.CurrentCamera
+	if not active then
+		return
+	end
+	if to then
+		moveT = moveT + dt
+		local a = math.min(1, moveT / moveDur)
+		base = from:Lerp(to, ease(a))
+		if a >= 1 then
+			to = nil
+		end
+	end
+	local off = CFrame.new()
+	if shake > 0 then
+		local s = shake * shake * 0.35
+		off = CFrame.new(
+			(math.random() - 0.5) * s,
+			(math.random() - 0.5) * s,
+			0
+		) * CFrame.Angles(0, 0, (math.random() - 0.5) * s * 0.15)
+		shake = math.max(0, shake - dt * 1.8)
+	end
+	camera.CameraType = Enum.CameraType.Scriptable
+	camera.CFrame = base * off
+end
+
+-- 고정 카메라 켜기 (마우스 커서 자유)
+function CamCtl.enter(cf, fov)
+	local player = Players.LocalPlayer
+	player.CameraMode = Enum.CameraMode.Classic
+	camera = workspace.CurrentCamera
+	camera.CameraType = Enum.CameraType.Scriptable
+	camera.FieldOfView = fov or 50
+	base = cf
+	to = nil
+	active = true
+	UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+	if not conn then
+		RunService:BindToRenderStep("BoneCam", Enum.RenderPriority.Camera.Value + 1, step)
+		conn = true
+	end
+	camera.CFrame = cf
+end
+
+function CamCtl.moveTo(cf, duration)
+	from = base
+	to = cf
+	moveT = 0
+	moveDur = duration or 0.6
+end
+
+function CamCtl.shake(amount)
+	shake = math.max(shake, amount)
+end
+
+-- 1인칭으로 돌아가기
+function CamCtl.exit()
+	active = false
+	if conn then
+		RunService:UnbindFromRenderStep("BoneCam")
+		conn = nil
+	end
+	local player = Players.LocalPlayer
+	camera = workspace.CurrentCamera
+	camera.CameraType = Enum.CameraType.Custom
+	camera.FieldOfView = 70
+	local char = player.Character
+	if char then
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if hum then
+			camera.CameraSubject = hum
+		end
+	end
+	player.CameraMode = Enum.CameraMode.LockFirstPerson
+end
+
+function CamCtl.isActive()
+	return active
+end
+
+return CamCtl
+]]></ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX0000000A"><Properties><string name="Name">Hud</string><ProtectedString name="Source"><![CDATA[-- 화면 UI (상단 칩/대기열, 하단 힌트, 환자 말풍선, 카드, 효과)
+-- ScreenGui.IgnoreGuiInset = true 이므로 UI 좌표 = 뷰포트(마우스) 좌표
+
+local Util = require(script.Parent:WaitForChild("Util"))
+local new = Util.new
+
+local Hud = {}
+
+local FONT = Enum.Font.GothamBold
+local FONT_REG = Enum.Font.Gotham
+local PANEL = Color3.fromRGB(24, 28, 34)
+local CREAM = Color3.fromRGB(255, 244, 222)
+
+local gui, chip, queueLabel, hint, bubble, statusLabel, fixButton, fadeFrame, flashFrame, fx
+local fixConn = nil
+local fixPulse = nil
+
+function Hud.init(playerGui)
+	gui = new("ScreenGui", {
+		Name = "BoneHud",
+		IgnoreGuiInset = true,
+		ResetOnSpawn = false,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		DisplayOrder = 5,
+		Parent = playerGui,
+	})
+
+	-- 효과(팝 텍스트, X표시 등)가 올라가는 층
+	fx = new("Frame", {
+		Name = "Fx",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		ZIndex = 5,
+		Parent = gui,
+	})
+
+	chip = new("TextLabel", {
+		Name = "Chip",
+		AnchorPoint = Vector2.new(0, 0),
+		Position = UDim2.new(0, 16, 0, 64),
+		Size = UDim2.new(0, 0, 0, 34),
+		AutomaticSize = Enum.AutomaticSize.X,
+		BackgroundColor3 = PANEL,
+		BackgroundTransparency = 0.15,
+		TextColor3 = CREAM,
+		Font = FONT,
+		TextSize = 16,
+		Text = "",
+		Visible = false,
+		Parent = gui,
+	}, {
+		Util.corner(17),
+		new("UIPadding", { PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 14) }),
+	})
+
+	queueLabel = new("TextLabel", {
+		Name = "Queue",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -16, 0, 64),
+		Size = UDim2.new(0, 0, 0, 34),
+		AutomaticSize = Enum.AutomaticSize.X,
+		BackgroundColor3 = PANEL,
+		BackgroundTransparency = 0.15,
+		TextColor3 = CREAM,
+		Font = FONT_REG,
+		TextSize = 15,
+		Text = "",
+		Visible = false,
+		Parent = gui,
+	}, {
+		Util.corner(17),
+		new("UIPadding", { PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 14) }),
+	})
+
+	hint = new("TextLabel", {
+		Name = "Hint",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -24),
+		Size = UDim2.new(0, 0, 0, 40),
+		AutomaticSize = Enum.AutomaticSize.X,
+		BackgroundColor3 = PANEL,
+		BackgroundTransparency = 0.25,
+		TextColor3 = Color3.fromRGB(240, 240, 240),
+		Font = FONT,
+		TextSize = 17,
+		Text = "",
+		Visible = false,
+		Parent = gui,
+	}, {
+		Util.corner(12),
+		new("UIPadding", { PaddingLeft = UDim.new(0, 18), PaddingRight = UDim.new(0, 18) }),
+	})
+
+	statusLabel = new("TextLabel", {
+		Name = "Status",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -76),
+		Size = UDim2.new(0, 0, 0, 30),
+		AutomaticSize = Enum.AutomaticSize.X,
+		BackgroundColor3 = Color3.fromRGB(10, 12, 16),
+		BackgroundTransparency = 0.35,
+		TextColor3 = Color3.fromRGB(200, 230, 210),
+		Font = FONT,
+		TextSize = 15,
+		Text = "",
+		Visible = false,
+		Parent = gui,
+	}, {
+		Util.corner(10),
+		new("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }),
+	})
+
+	-- 환자 말풍선
+	bubble = new("Frame", {
+		Name = "Bubble",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 110),
+		Size = UDim2.new(0, 460, 0, 92),
+		BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+		Visible = false,
+		Parent = gui,
+	}, {
+		Util.corner(18),
+		Util.stroke(Color3.fromRGB(40, 40, 40), 3),
+	})
+	new("TextLabel", {
+		Name = "Who",
+		Position = UDim2.new(0, 18, 0, 8),
+		Size = UDim2.new(1, -36, 0, 18),
+		BackgroundTransparency = 1,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Font = FONT,
+		TextSize = 14,
+		TextColor3 = Color3.fromRGB(150, 110, 80),
+		Text = "",
+		Parent = bubble,
+	})
+	new("TextLabel", {
+		Name = "Ko",
+		Position = UDim2.new(0, 18, 0, 28),
+		Size = UDim2.new(1, -36, 0, 30),
+		BackgroundTransparency = 1,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Font = FONT,
+		TextSize = 22,
+		TextScaled = false,
+		TextWrapped = true,
+		TextColor3 = Color3.fromRGB(30, 30, 30),
+		Text = "",
+		Parent = bubble,
+	})
+	new("TextLabel", {
+		Name = "En",
+		Position = UDim2.new(0, 18, 0, 60),
+		Size = UDim2.new(1, -36, 0, 22),
+		BackgroundTransparency = 1,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		FontFace = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Regular, Enum.FontStyle.Italic),
+		TextSize = 16,
+		TextColor3 = Color3.fromRGB(110, 110, 110),
+		Text = "",
+		Parent = bubble,
+	})
+	-- 말풍선 꼬리
+	new("Frame", {
+		Name = "Tail",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 1, 0),
+		Size = UDim2.new(0, 20, 0, 20),
+		Rotation = 45,
+		BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+		Parent = bubble,
+	})
+
+	-- Fix 버튼 (스케치의 빨간 Fix)
+	fixButton = new("TextButton", {
+		Name = "Fix",
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, -40, 1, -40),
+		Size = UDim2.new(0, 170, 0, 74),
+		BackgroundColor3 = Color3.fromRGB(255, 245, 240),
+		Text = "Fix",
+		Font = FONT,
+		TextSize = 40,
+		TextColor3 = Color3.fromRGB(220, 50, 50),
+		AutoButtonColor = true,
+		Visible = false,
+		ZIndex = 6,
+		Parent = gui,
+	}, {
+		Util.corner(16),
+		Util.stroke(Color3.fromRGB(230, 50, 50), 4),
+	})
+
+	fadeFrame = new("Frame", {
+		Name = "Fade",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundTransparency = 1,
+		ZIndex = 50,
+		Parent = gui,
+	})
+	flashFrame = new("Frame", {
+		Name = "Flash",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BackgroundTransparency = 1,
+		ZIndex = 40,
+		Parent = gui,
+	})
+	return gui
+end
+
+function Hud.gui()
+	return gui
+end
+
+function Hud.fxLayer()
+	return fx
+end
+
+----------------------------------------------------------------
+-- 텍스트
+----------------------------------------------------------------
+function Hud.setChip(text, color)
+	chip.Visible = text ~= nil
+	chip.Text = text or ""
+	chip.BackgroundColor3 = color or PANEL
+end
+
+function Hud.setQueue(text)
+	queueLabel.Visible = text ~= nil
+	queueLabel.Text = text or ""
+end
+
+function Hud.setHint(text)
+	hint.Visible = text ~= nil
+	hint.Text = text or ""
+end
+
+function Hud.setStatus(text, color)
+	statusLabel.Visible = text ~= nil
+	statusLabel.Text = text or ""
+	if color then
+		statusLabel.TextColor3 = color
+	end
+end
+
+function Hud.showBubble(who, ko, en)
+	bubble.Visible = true
+	if who then
+		bubble.Who.Text = who
+	end
+	bubble.Ko.Text = ko or ""
+	bubble.En.Text = en and ("“" .. en .. "”") or ""
+	bubble.Size = UDim2.new(0, 460, 0, 92)
+	Util.tween(bubble, 0.25, { Size = UDim2.new(0, 470, 0, 94) }, Enum.EasingStyle.Back)
+end
+
+function Hud.hideBubble()
+	bubble.Visible = false
+end
+
+----------------------------------------------------------------
+-- Fix 버튼
+----------------------------------------------------------------
+function Hud.showFixButton(onClick)
+	Hud.hideFixButton()
+	fixButton.Visible = true
+	fixConn = fixButton.Activated:Connect(function()
+		Hud.hideFixButton()
+		onClick()
+	end)
+	local stroke = fixButton:FindFirstChildOfClass("UIStroke")
+	local t0 = os.clock()
+	fixPulse = game:GetService("RunService").RenderStepped:Connect(function()
+		local s = (math.sin((os.clock() - t0) * 6) + 1) / 2
+		stroke.Thickness = 3 + s * 5
+		stroke.Transparency = s * 0.4
+	end)
+end
+
+function Hud.hideFixButton()
+	fixButton.Visible = false
+	if fixConn then
+		fixConn:Disconnect()
+		fixConn = nil
+	end
+	if fixPulse then
+		fixPulse:Disconnect()
+		fixPulse = nil
+	end
+end
+
+----------------------------------------------------------------
+-- 화면 전환/효과
+----------------------------------------------------------------
+-- 검게 덮기(alpha=1) / 걷기(alpha=0). 끝날 때까지 기다림
+function Hud.fade(alpha, time)
+	local tw = Util.tween(fadeFrame, time or 0.35, { BackgroundTransparency = 1 - alpha }, Enum.EasingStyle.Sine)
+	tw.Completed:Wait()
+end
+
+function Hud.flash(strength, color)
+	flashFrame.BackgroundColor3 = color or Color3.new(1, 1, 1)
+	flashFrame.BackgroundTransparency = 1 - (strength or 0.6)
+	Util.tween(flashFrame, 0.45, { BackgroundTransparency = 1 })
+end
+
+-- 떠오르며 사라지는 글자 (뚜둑!, 아야!! 등)
+function Hud.popText(text, pos, color, size)
+	local label = new("TextLabel", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(pos.X, pos.Y),
+		Size = UDim2.fromOffset(300, 70),
+		BackgroundTransparency = 1,
+		Text = text,
+		Font = Enum.Font.FredokaOne,
+		TextSize = size or 34,
+		TextColor3 = color or Color3.new(1, 1, 1),
+		TextStrokeTransparency = 0,
+		TextStrokeColor3 = Color3.fromRGB(30, 20, 20),
+		Rotation = math.random(-8, 8),
+		ZIndex = 10,
+		Parent = fx,
+	})
+	local scale = new("UIScale", { Scale = 0.4, Parent = label })
+	Util.tween(scale, 0.18, { Scale = 1 }, Enum.EasingStyle.Back)
+	Util.tween(label, 1.1, { Position = UDim2.fromOffset(pos.X, pos.Y - 70) }, Enum.EasingStyle.Quad)
+	task.delay(0.55, function()
+		Util.tween(label, 0.55, { TextTransparency = 1, TextStrokeTransparency = 1 })
+	end)
+	task.delay(1.15, function()
+		label:Destroy()
+	end)
+end
+
+-- 오답 위치의 빨간 X
+function Hud.xMark(pos)
+	local holder = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(pos.X, pos.Y),
+		Size = UDim2.fromOffset(46, 46),
+		BackgroundTransparency = 1,
+		ZIndex = 9,
+		Parent = fx,
+	})
+	local bars = {}
+	for _, r in ipairs({ 45, -45 }) do
+		table.insert(
+			bars,
+			new("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5, 0.5),
+				Size = UDim2.fromOffset(54, 9),
+				Rotation = r,
+				BackgroundColor3 = Color3.fromRGB(230, 40, 40),
+				ZIndex = 9,
+				Parent = holder,
+			}, { Util.corner(4), Util.stroke(Color3.fromRGB(255, 255, 255), 2) })
+		)
+	end
+	local scale = new("UIScale", { Scale = 1.6, Parent = holder })
+	Util.tween(scale, 0.2, { Scale = 1 }, Enum.EasingStyle.Back)
+	task.delay(0.6, function()
+		for _, b in ipairs(bars) do
+			Util.tween(b, 0.3, { BackgroundTransparency = 1 })
+			Util.tween(b:FindFirstChildOfClass("UIStroke"), 0.3, { Transparency = 1 })
+		end
+	end)
+	task.delay(0.95, function()
+		holder:Destroy()
+	end)
+end
+
+-- 정답 위치의 빨간 점선 원 (돌아감). 반환값: {set(pos), destroy()}
+function Hud.dashedRing(radius)
+	local holder = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(radius * 2, radius * 2),
+		BackgroundTransparency = 1,
+		ZIndex = 8,
+		Parent = fx,
+	})
+	local n = 18
+	for i = 1, n do
+		local a = (i / n) * math.pi * 2
+		new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0.5, math.cos(a) * radius, 0.5, math.sin(a) * radius),
+			Size = UDim2.fromOffset(math.max(6, radius * 0.18), 4),
+			Rotation = math.deg(a) + 90,
+			BackgroundColor3 = Color3.fromRGB(235, 40, 40),
+			BorderSizePixel = 0,
+			ZIndex = 8,
+			Parent = holder,
+		})
+	end
+	local scale = new("UIScale", { Scale = 0.3, Parent = holder })
+	Util.tween(scale, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
+	local conn = game:GetService("RunService").RenderStepped:Connect(function(dt)
+		holder.Rotation = holder.Rotation + dt * 40
+	end)
+	local ring = {}
+	function ring.set(pos)
+		holder.Position = UDim2.fromOffset(pos.X, pos.Y)
+	end
+	function ring.destroy()
+		conn:Disconnect()
+		holder:Destroy()
+	end
+	return ring
+end
+
+----------------------------------------------------------------
+-- 카드 (치료 완료 / 오늘의 결과)와 안내창
+-- Modal 버튼이라 1인칭에서도 마우스 커서가 풀림
+----------------------------------------------------------------
+local function panel(name, height)
+	local f = new("Frame", {
+		Name = name,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(440, height),
+		BackgroundColor3 = Color3.fromRGB(252, 248, 240),
+		ZIndex = 20,
+		Parent = gui,
+	}, {
+		Util.corner(20),
+		Util.stroke(Color3.fromRGB(60, 50, 40), 3),
+	})
+	local scale = new("UIScale", { Scale = 0.6, Parent = f })
+	Util.tween(scale, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
+	return f
+end
+
+local function label(parent, y, h, text, size, color, font)
+	return new("TextLabel", {
+		Position = UDim2.new(0, 24, 0, y),
+		Size = UDim2.new(1, -48, 0, h),
+		BackgroundTransparency = 1,
+		Text = text,
+		TextSize = size,
+		TextWrapped = true,
+		Font = font or FONT,
+		TextColor3 = color or Color3.fromRGB(40, 36, 32),
+		ZIndex = 21,
+		Parent = parent,
+	})
+end
+
+local function button(parent, text, onClick)
+	local b = new("TextButton", {
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -20),
+		Size = UDim2.fromOffset(240, 52),
+		BackgroundColor3 = Color3.fromRGB(46, 110, 86),
+		Text = text,
+		TextSize = 20,
+		Font = FONT,
+		TextColor3 = Color3.new(1, 1, 1),
+		Modal = true,
+		ZIndex = 22,
+		Parent = parent,
+	}, { Util.corner(14) })
+	local done = false
+	b.Activated:Connect(function()
+		if done then
+			return
+		end
+		done = true
+		parent:Destroy()
+		onClick()
+	end)
+	return b
+end
+
+-- opts = {kick, text, stat, button, onClick}
+function Hud.card(opts)
+	local f = panel("Card", 250)
+	label(f, 18, 30, opts.kick or "", 26, Color3.fromRGB(46, 110, 86))
+	label(f, 56, 70, opts.text or "", 20, Color3.fromRGB(40, 36, 32), FONT)
+	label(f, 128, 40, opts.stat or "", 15, Color3.fromRGB(110, 100, 90), FONT_REG)
+	button(f, opts.button or "확인", opts.onClick)
+	return f
+end
+
+function Hud.guide(onOk)
+	local f = panel("Guide", 270)
+	label(f, 18, 30, "안내", 26, Color3.fromRGB(46, 110, 86))
+	label(f, 58, 64, "당신은 도수치료 의사입니다.\n환자를 치료하세요.", 21)
+	label(f, 130, 26, "① 아픈 곳 찾기   ② 교정하기   ③ 소리 즐기기", 15, Color3.fromRGB(120, 100, 80), FONT_REG)
+	label(f, 158, 22, "※ 게임 연출이며 실제 치료 효과와는 관계없어요", 12, Color3.fromRGB(160, 150, 140), FONT_REG)
+	button(f, "알겠어요", onOk)
+	return f
+end
+
+return Hud
+]]></ProtectedString></Properties></Item>
+<Item class="LocalScript" referent="RBX0000000B"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[-- 클라이언트 시작점: 게임 흐름
+-- 타이틀 → 한의원(1인칭) → 진찰/아픈 곳 찾기 → 교정 → 결과 → 다음 환자 → 별점
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local L = Config.Layout
+
+local Hud = require(script.Parent:WaitForChild("Hud"))
+local Title = require(script.Parent:WaitForChild("Title"))
+local CamCtl = require(script.Parent:WaitForChild("CamCtl"))
+local PatientCtl = require(script.Parent:WaitForChild("PatientCtl"))
+local Search = require(script.Parent:WaitForChild("Search"))
+
+-- 교정 방식들 (Config.Patients[n].fix 이름 → 모듈)
+local FixMethods = {
+	hold = require(script.Parent:WaitForChild("fix"):WaitForChild("Hold")),
+}
+
+-- 기본 이동 조작 켜고 끄기
+local controls = nil
+pcall(function()
+	local PlayerModule = require(player:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule"))
+	controls = PlayerModule:GetControls()
+end)
+local function setControls(on)
+	if controls then
+		if on then
+			controls:Enable()
+		else
+			controls:Disable()
+		end
+	end
+end
+
+local N = #Config.Patients
+local state = "title"
+local cur = 1 -- 지금(다음) 진료할 환자 번호
+local patients = {} -- index → PatientCtl
+local total = { perfect = 0, soft = 0, hurt = 0, wrong = 0 }
+local guided = false
+
+local function character()
+	local char = player.Character or player.CharacterAdded:Wait()
+	return char
+end
+
+----------------------------------------------------------------
+-- 환자 줄 세우기
+----------------------------------------------------------------
+local function spawnPatients()
+	for _, p in pairs(patients) do
+		p:destroy()
+	end
+	patients = {}
+	for i = 1, N do
+		local p = PatientCtl.spawn(i)
+		if p then
+			patients[i] = p
+			p:placeInQueue(i, true)
+		end
+	end
+end
+
+local function shiftQueue()
+	for i = cur, N do
+		local p = patients[i]
+		if p then
+			p:placeInQueue(i - cur + 1, false)
+		end
+	end
+end
+
+----------------------------------------------------------------
+-- 한의원 (1인칭으로 돌아다니기)
+----------------------------------------------------------------
+local bedPrompt = nil
+
+local function enterClinic()
+	state = "clinic"
+	CamCtl.exit()
+	UserInputService.MouseIconEnabled = true
+	Hud.hideBubble()
+	Hud.hideFixButton()
+	Hud.setStatus(nil)
+	Hud.setChip("CLINIC · 한의원")
+	Hud.setQueue("대기 환자 " .. (N - cur + 1) .. "명")
+	Hud.setHint("진료 침대 옆에서 [E]를 눌러 맨 앞 환자를 부르세요")
+	if bedPrompt then
+		bedPrompt.Enabled = true
+	end
+	if not guided then
+		guided = true
+		setControls(false)
+		Hud.guide(function()
+			setControls(true)
+		end)
+	else
+		setControls(true)
+	end
+end
+
+----------------------------------------------------------------
+-- 진찰 → 아픈 곳 찾기 → 교정
+----------------------------------------------------------------
+local stats = nil
+local startFix, showResult
+
+local function startExam()
+	if state ~= "clinic" then
+		return
+	end
+	local patient = patients[cur]
+	if not patient then
+		return
+	end
+	state = "exam"
+	if bedPrompt then
+		bedPrompt.Enabled = false
+	end
+	setControls(false)
+	stats = { perfect = 0, soft = 0, hurt = 0, wrong = 0 }
+
+	Hud.fade(1, 0.35)
+	-- 의사는 침대 옆에, 환자는 침대 위로
+	local char = character()
+	char:PivotTo(L.doctorSpot)
+	patient:layOnBed()
+	local th0 = Config.TH0 * (1 + (math.random() * 2 - 1) * Config.TH0_RANDOM)
+	patient:setTheta(th0)
+	patient.shownTheta = th0
+	patient:updatePose(1)
+	CamCtl.enter(CFrame.lookAt(L.examCameraPos, L.examCameraFocus), 50)
+	-- 뒤 환자들 한 칸씩 앞으로
+	cur = cur + 1
+	shiftQueue()
+	cur = cur - 1
+
+	local data = patient.data
+	Hud.setChip("STEP 1 · SEARCH WRONG POINT", Color3.fromRGB(150, 50, 40))
+	Hud.setQueue("환자 " .. cur .. " / " .. N .. " · " .. data.who)
+	Hud.setHint("돋보기를 움직여 아픈 곳을 찾으세요 — 가까울수록 붉게 달아올라요. 찾았다 싶으면 클릭!")
+	Hud.showBubble(data.who, data.ko, data.en)
+	Hud.fade(0, 0.35)
+
+	local revertToken = 0
+	Search.run({
+		hud = Hud,
+		patient = patient,
+		onWrong = function()
+			stats.wrong = stats.wrong + 1
+			total.wrong = total.wrong + 1
+			CamCtl.shake(0.6)
+			patient:flinch()
+			Hud.showBubble(nil, "아얏! 거긴 아니에요…", "Ouch! Not there…")
+			revertToken = revertToken + 1
+			local my = revertToken
+			task.delay(1.2, function()
+				if state == "exam" and my == revertToken then
+					Hud.showBubble(nil, data.ko, data.en)
+				end
+			end)
+		end,
+		onFound = function(finishSearch)
+			revertToken = revertToken + 1
+			Hud.showBubble(nil, "네, 바로 거기예요!", "Yes, right there!")
+			Hud.setHint("찾았다! 오른쪽 아래 Fix 버튼을 눌러 교정해 봅시다.")
+			Hud.showFixButton(function()
+				finishSearch()
+				startFix(patient)
+			end)
+		end,
+	})
+end
+
+startFix = function(patient)
+	state = "fix"
+	local data = patient.data
+	Hud.setChip("STEP 2 · FIX · " .. data.part, Color3.fromRGB(46, 110, 86))
+	Hud.setHint("마우스(화면)를 꾹 눌러 압력을 모으고, 초록 구간에서 놓으세요")
+	Hud.showBubble(nil, data.ko, data.en)
+	-- 아픈 곳 가까이로 카메라 이동
+	local focus = patient:painPosition()
+	CamCtl.moveTo(CFrame.lookAt(focus + Vector3.new(0.4, 6.5, 5), focus), 0.7)
+
+	local method = FixMethods[data.fix] or FixMethods.hold
+	method.run({
+		hud = Hud,
+		cam = CamCtl,
+		patient = patient,
+		stats = stats,
+		onHurt = function()
+			Hud.showBubble(nil, "으아악! 살살 해주세요!", "Ouch! Gently, please!")
+			task.delay(1, function()
+				if state == "fix" then
+					Hud.showBubble(nil, data.ko, data.en)
+				end
+			end)
+		end,
+		onDone = function()
+			showResult(patient)
+		end,
+	})
+end
+
+----------------------------------------------------------------
+-- 결과 / 하루 끝
+----------------------------------------------------------------
+local function showEnd()
+	state = "end"
+	Hud.setChip(nil)
+	Hud.setQueue(nil)
+	Hud.setHint(nil)
+	Hud.hideBubble()
+	local pen = total.hurt + total.wrong
+	local stars = Config.starsFor(pen)
+	local s = ""
+	for i = 1, 3 do
+		s = s .. (i <= stars and "★" or "☆")
+	end
+	local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+	if remotes and remotes:FindFirstChild("DayFinished") then
+		remotes.DayFinished:FireServer(stars, N)
+	end
+	Hud.card({
+		kick = "오늘의 진료 끝",
+		text = "환자 " .. N .. "명 모두 완치  " .. s,
+		stat = "완벽한 교정 " .. total.perfect .. "회 · 약한 교정 " .. total.soft .. "회 · 실수 " .. pen .. "회",
+		button = "다시 하기",
+		onClick = function()
+			Hud.fade(1, 0.35)
+			cur = 1
+			total = { perfect = 0, soft = 0, hurt = 0, wrong = 0 }
+			spawnPatients()
+			enterClinic()
+			Hud.fade(0, 0.35)
+		end,
+	})
+end
+
+showResult = function(patient)
+	state = "result"
+	local data = patient.data
+	total.perfect = total.perfect + stats.perfect
+	total.soft = total.soft + stats.soft
+	total.hurt = total.hurt + stats.hurt
+	Hud.showBubble(nil, data.done, nil)
+	Hud.setHint(nil)
+	Hud.card({
+		kick = "치료 완료",
+		text = "“" .. data.done .. "”",
+		stat = "완벽한 교정 "
+			.. stats.perfect
+			.. "회 · 약한 교정 "
+			.. stats.soft
+			.. "회 · 실수 "
+			.. (stats.hurt + stats.wrong)
+			.. "회",
+		button = cur >= N and "오늘의 결과 보기" or "다음 환자 부르기",
+		onClick = function()
+			Hud.fade(1, 0.35)
+			patient:destroy()
+			patients[cur] = nil
+			cur = cur + 1
+			if cur > N then
+				CamCtl.exit()
+				Hud.fade(0, 0.35)
+				showEnd()
+				return
+			end
+			enterClinic()
+			Hud.fade(0, 0.35)
+		end,
+	})
+end
+
+----------------------------------------------------------------
+-- 시작
+----------------------------------------------------------------
+Hud.init(playerGui)
+
+-- 침대의 [E] 버튼
+task.spawn(function()
+	local clinic = workspace:WaitForChild("Clinic")
+	local bed = clinic:WaitForChild("Interior"):WaitForChild("TreatmentBed")
+	bedPrompt = bed:WaitForChild("Mattress"):WaitForChild("CallPrompt")
+	bedPrompt.Enabled = state == "clinic"
+	bedPrompt.Triggered:Connect(function(who)
+		if who == player then
+			startExam()
+		end
+	end)
+end)
+
+-- 타이틀 동안에는 건물 정면을 비추는 카메라
+character()
+setControls(false)
+CamCtl.enter(CFrame.lookAt(L.titleCameraPos, L.titleCameraFocus), 60)
+task.spawn(function()
+	local t = 0
+	while state == "title" do
+		t = t + task.wait()
+		local a = math.sin(t * 0.15) * 0.25
+		local offset = CFrame.Angles(0, a, 0) * (L.titleCameraPos - L.titleCameraFocus)
+		CamCtl.moveTo(CFrame.lookAt(L.titleCameraFocus + offset, L.titleCameraFocus), 0.01)
+	end
+end)
+
+local function ready()
+	local templates = ReplicatedStorage:FindFirstChild("PatientTemplates")
+	return templates ~= nil and workspace:FindFirstChild("Clinic") ~= nil and player.Character ~= nil
+end
+
+Title.run(playerGui, ready, function()
+	state = "loading"
+	spawnPatients()
+	Hud.fade(1, 0.01)
+	-- 입구 바로 앞에서 시작
+	local char = character()
+	char:PivotTo(CFrame.lookAt(L.spawn + Vector3.new(0, 3, -10), L.spawn + Vector3.new(0, 3, -30)))
+	enterClinic()
+	Hud.fade(0, 0.6)
+end)
+
+-- 캐릭터가 다시 생기면(사망 등) 1인칭 유지
+player.CharacterAdded:Connect(function()
+	if state == "clinic" then
+		task.wait(0.2)
+		CamCtl.exit()
+	end
+end)
+
+]]></ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX0000000C"><Properties><string name="Name">PatientCtl</string><ProtectedString name="Source"><![CDATA[-- 내 화면에만 있는 환자들 관리: 줄 세우기, 침대에 눕히기, 관절 틀어짐 표시
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local L = Config.Layout
+
+local PatientCtl = {}
+PatientCtl.__index = PatientCtl
+
+local folder = nil
+
+local function standHeight(model)
+	local hum = model:FindFirstChildOfClass("Humanoid")
+	local root = model:FindFirstChild("HumanoidRootPart")
+	if hum and root then
+		return hum.HipHeight + root.Size.Y / 2
+	end
+	return 3
+end
+
+-- 템플릿에서 환자 하나 만들기
+function PatientCtl.spawn(index)
+	if not folder then
+		folder = Instance.new("Folder")
+		folder.Name = "MyPatients"
+		folder.Parent = workspace
+	end
+	local templates = ReplicatedStorage:WaitForChild("PatientTemplates")
+	local template = templates:WaitForChild("Patient" .. index, 10)
+	if not template then
+		warn("[BoneASMR] 환자 템플릿이 없어요:", index)
+		return nil
+	end
+	local model = template:Clone()
+	local root = model:FindFirstChild("HumanoidRootPart")
+	root.Anchored = true
+	local hum = model:FindFirstChildOfClass("Humanoid")
+	-- 상태머신을 꺼서 혼자 일어나거나 넘어지지 않게
+	pcall(function()
+		hum.EvaluateStateMachine = false
+	end)
+	hum.PlatformStand = true
+
+	local self = setmetatable({}, PatientCtl)
+	self.index = index
+	self.data = Config.Patients[index]
+	self.model = model
+	self.root = root
+	self.humanoid = hum
+	self.height = standHeight(model)
+	self.theta = 0
+	self.shownTheta = 0
+	self.moveToken = 0
+
+	local j = self.data.joint
+	local part = model:FindFirstChild(j.part)
+	self.painPart = part
+	self.painAttachment = part and part:FindFirstChild(j.attachment)
+	self.motor = part and part:FindFirstChild(j.motor)
+	if self.motor then
+		self.motorC0 = self.motor.C0
+	end
+	model.Parent = folder
+	return self
+end
+
+-- 줄 선 위치 (서 있는 자세, 침대 쪽을 봄)
+function PatientCtl:standAt(pos)
+	local p = pos + Vector3.new(0, self.height, 0)
+	return CFrame.lookAt(p, p + Vector3.new(0, 0, -1))
+end
+
+function PatientCtl:placeInQueue(slot, instant)
+	local target = self:standAt(L.queue[slot])
+	self.moveToken = self.moveToken + 1
+	local token = self.moveToken
+	if instant then
+		self.model:PivotTo(target)
+		return
+	end
+	-- 걸어가는 것처럼 살짝 통통 튀며 이동
+	local start = self.model:GetPivot()
+	task.spawn(function()
+		local t = 0
+		local dur = 0.9
+		while t < dur do
+			t = t + RunService.Heartbeat:Wait()
+			if token ~= self.moveToken or not self.model.Parent then
+				return
+			end
+			local a = math.min(1, t / dur)
+			local bob = math.abs(math.sin(a * math.pi * 4)) * 0.25
+			self.model:PivotTo(start:Lerp(target, a) + Vector3.new(0, bob, 0))
+		end
+		self.model:PivotTo(target)
+	end)
+end
+
+-- 침대에 눕히기: 얼굴은 위(+y), 머리는 베개 쪽(+x)
+function PatientCtl:layOnBed()
+	self.moveToken = self.moveToken + 1
+	local c = L.bedCenter
+	local top = c.Y + L.bedSize.Y
+	local pos = Vector3.new(c.X + 0.4, top + 0.55, c.Z)
+	self.model:PivotTo(CFrame.lookAt(pos, pos + Vector3.new(0, 1, 0), Vector3.new(1, 0, 0)))
+	self.humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+end
+
+function PatientCtl:painPosition()
+	if self.painAttachment then
+		return self.painAttachment.WorldPosition
+	elseif self.painPart then
+		return self.painPart.Position
+	end
+	return self.root.Position
+end
+
+-- 관절 틀어짐 표시 (도). 보기 좋게 조금 과장해서 보여줌
+function PatientCtl:setTheta(deg)
+	self.theta = deg
+end
+
+function PatientCtl:updatePose(dt)
+	if not self.motor then
+		return
+	end
+	self.shownTheta = self.shownTheta + (self.theta - self.shownTheta) * math.min(1, dt * 10)
+	local r = math.rad(self.shownTheta * 1.6)
+	local axis = self.data.joint.axis
+	local rot
+	if axis == "X" then
+		rot = CFrame.Angles(r, 0, 0)
+	elseif axis == "Y" then
+		rot = CFrame.Angles(0, r, 0)
+	else
+		rot = CFrame.Angles(0, 0, r)
+	end
+	self.motor.C0 = self.motorC0 * rot
+end
+
+-- 아파서 움찔
+function PatientCtl:flinch()
+	local base = self.model:GetPivot()
+	task.spawn(function()
+		for i = 1, 6 do
+			local k = (6 - i) / 6
+			self.model:PivotTo(base * CFrame.new(math.random(-10, 10) / 100 * k, 0, math.random(-10, 10) / 100 * k))
+			task.wait(0.03)
+		end
+		self.model:PivotTo(base)
+	end)
+end
+
+function PatientCtl:destroy()
+	self.moveToken = self.moveToken + 1
+	if self.model then
+		self.model:Destroy()
+	end
+end
+
+return PatientCtl
+]]></ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX0000000D"><Properties><string name="Name">Search</string><ProtectedString name="Source"><![CDATA[-- STEP 1 · 아픈 곳 찾기 (돋보기)
+-- 정답에 가까울수록 렌즈가 붉어지고 두근거림이 빨라짐. 클릭으로 판정.
+-- 판정은 화면 픽셀 거리 기준 (프로토타입과 같은 공식)
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local Util = require(script.Parent:WaitForChild("Util"))
+local new = Util.new
+
+local Search = {}
+
+local function makeMagnifier(parent)
+	local holder = new("Frame", {
+		Name = "Magnifier",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(96, 96),
+		BackgroundTransparency = 1,
+		ZIndex = 12,
+		Parent = parent,
+	})
+	-- 손잡이 (오른쪽 아래)
+	new("Frame", {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0.5, 30, 0.5, 30),
+		Size = UDim2.fromOffset(54, 16),
+		Rotation = 45,
+		BackgroundColor3 = Color3.fromRGB(70, 46, 30),
+		ZIndex = 12,
+		Parent = holder,
+	}, { Util.corner(7), Util.stroke(Color3.fromRGB(30, 20, 14), 2) })
+	local lens = new("Frame", {
+		Name = "Lens",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.fromRGB(190, 225, 255),
+		BackgroundTransparency = 0.8,
+		ZIndex = 13,
+		Parent = holder,
+	}, {
+		Util.round(),
+		Util.stroke(Color3.fromRGB(60, 64, 72), 7),
+	})
+	-- 렌즈 반사광
+	new("Frame", {
+		Position = UDim2.fromScale(0.22, 0.18),
+		Size = UDim2.fromScale(0.16, 0.3),
+		Rotation = 30,
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BackgroundTransparency = 0.45,
+		ZIndex = 14,
+		Parent = lens,
+	}, { Util.round() })
+	local heart = new("TextLabel", {
+		Name = "Heart",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, -46, 0.5, -46),
+		Size = UDim2.fromOffset(30, 30),
+		BackgroundTransparency = 1,
+		Text = "♥",
+		TextSize = 26,
+		TextColor3 = Color3.fromRGB(230, 60, 60),
+		TextStrokeTransparency = 0.3,
+		ZIndex = 15,
+		Parent = holder,
+	})
+	local scale = new("UIScale", { Parent = holder })
+	return holder, lens, heart, scale
+end
+
+-- ctx = {hud, cam, patient, onWrong(), onFound()}
+function Search.run(ctx)
+	local hud, patient = ctx.hud, ctx.patient
+	local camera = workspace.CurrentCamera
+	local fxLayer = hud.fxLayer()
+
+	UserInputService.MouseIconEnabled = false
+	local holder, lens, heart, scale = makeMagnifier(fxLayer)
+	local isTouch = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+	local pointer = camera.ViewportSize / 2
+	local heat = 0
+	local beatPhase = 0
+	local locked = false
+	local finished = false
+
+	local function painScreen()
+		local world = patient:painPosition()
+		local p = camera:WorldToViewportPoint(world)
+		local edge = camera:WorldToViewportPoint(world + camera.CFrame.RightVector * Config.PAIN_RADIUS_STUDS)
+		local scaleK = camera.ViewportSize.X / Config.REF_WIDTH
+		local r = math.max(Config.PAIN_RADIUS_MIN_PX * scaleK, (Vector2.new(edge.X, edge.Y) - Vector2.new(p.X, p.Y)).Magnitude)
+		return Vector2.new(p.X, p.Y), r, scaleK
+	end
+
+	local function heatAt(pos)
+		local center, r, k = painScreen()
+		local d = (pos - center).Magnitude
+		return Util.clamp(1 - (d - r) / (Config.HEAT_FALLOFF * k), 0, 1), d, r, k
+	end
+
+	local conns = {}
+	local function cleanup()
+		finished = true
+		for _, c in ipairs(conns) do
+			c:Disconnect()
+		end
+		holder:Destroy()
+		UserInputService.MouseIconEnabled = true
+	end
+
+	local function inputPos(input)
+		if input.UserInputType == Enum.UserInputType.Touch then
+			local inset = GuiService:GetGuiInset()
+			return Vector2.new(input.Position.X, input.Position.Y) + inset
+		end
+		return UserInputService:GetMouseLocation()
+	end
+
+	table.insert(
+		conns,
+		RunService.RenderStepped:Connect(function(dt)
+			if not isTouch then
+				pointer = UserInputService:GetMouseLocation()
+			end
+			holder.Position = UDim2.fromOffset(pointer.X, pointer.Y)
+			local h = heatAt(pointer)
+			heat = heat + (h - heat) * math.min(1, dt * 8)
+			-- 렌즈 색: 하늘색 → 빨강
+			lens.BackgroundColor3 = Color3.fromRGB(190, 225, 255):Lerp(Color3.fromRGB(255, 40, 30), heat)
+			lens.BackgroundTransparency = 0.8 - heat * 0.42
+			-- 두근거림: 가까울수록 빨라짐 (초당 1회 → 5회)
+			beatPhase = beatPhase + dt * (1 + heat * 4)
+			local beat = math.max(0, math.sin(beatPhase * math.pi * 2)) ^ 6
+			scale.Scale = 1 + beat * (0.04 + heat * 0.1)
+			heart.TextSize = 20 + beat * (6 + heat * 14)
+			heart.TextTransparency = 0.6 - heat * 0.6
+			patient:updatePose(dt)
+		end)
+	)
+
+	local function click(pos)
+		if locked or finished then
+			return
+		end
+		local _, d, r, k = heatAt(pos)
+		if d <= r + Config.HIT_SLACK * k then
+			locked = true
+			local center = painScreen()
+			local ring = hud.dashedRing(r + 14)
+			ring.set(center)
+			table.insert(
+				conns,
+				RunService.RenderStepped:Connect(function()
+					ring.set((painScreen()))
+				end)
+			)
+			ctx.onFound(function()
+				ring.destroy()
+				cleanup()
+			end)
+		else
+			hud.xMark(pos)
+			ctx.onWrong(pos)
+		end
+	end
+
+	table.insert(
+		conns,
+		UserInputService.InputBegan:Connect(function(input, processed)
+			if processed then
+				return
+			end
+			if input.UserInputType == Enum.UserInputType.MouseButton1 then
+				click(UserInputService:GetMouseLocation())
+			elseif input.UserInputType == Enum.UserInputType.Touch then
+				pointer = inputPos(input)
+			end
+		end)
+	)
+	-- 터치: 손가락으로 끌어서 탐색, 떼는 곳에서 판정
+	table.insert(
+		conns,
+		UserInputService.InputChanged:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.Touch then
+				pointer = inputPos(input)
+			end
+		end)
+	)
+	table.insert(
+		conns,
+		UserInputService.InputEnded:Connect(function(input, processed)
+			if input.UserInputType == Enum.UserInputType.Touch and not processed then
+				pointer = inputPos(input)
+				click(pointer)
+			end
+		end)
+	)
+end
+
+return Search
+]]></ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX0000000E"><Properties><string name="Name">Title</string><ProtectedString name="Source"><![CDATA[-- 시작/로딩 화면: 부러진 뼈 두 개 + 스파크, 로딩바, 시작 버튼 → 크랙 연출
+
+local RunService = game:GetService("RunService")
+
+local Util = require(script.Parent:WaitForChild("Util"))
+local new = Util.new
+
+local Title = {}
+
+local BONE = Color3.fromRGB(246, 238, 214)
+local BONE_EDGE = Color3.fromRGB(70, 60, 50)
+
+-- 만화체 뼈: 가운데 막대 + 양 끝에 동그라미 두 개씩
+local function makeBone(parent, length)
+	local holder = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(length, 48),
+		BackgroundTransparency = 1,
+		Parent = parent,
+	})
+	local knob = 26
+	for _, side in ipairs({ 0, 1 }) do
+		for _, dy in ipairs({ -10, 10 }) do
+			new("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.new(side, side == 0 and knob / 2 or -knob / 2, 0.5, dy),
+				Size = UDim2.fromOffset(knob, knob),
+				BackgroundColor3 = BONE,
+				Parent = holder,
+			}, { Util.round(), Util.stroke(BONE_EDGE, 3) })
+		end
+	end
+	new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(1, -knob * 1.2, 0, 18),
+		BackgroundColor3 = BONE,
+		ZIndex = 2,
+		Parent = holder,
+	}, { Util.corner(6), Util.stroke(BONE_EDGE, 3) })
+	return holder
+end
+
+-- ready(): 준비가 끝났는지 확인하는 함수, onStart(): 시작 버튼 연출이 끝난 뒤 호출
+function Title.run(playerGui, ready, onStart)
+	local gui = new("ScreenGui", {
+		Name = "BoneTitle",
+		IgnoreGuiInset = true,
+		ResetOnSpawn = false,
+		DisplayOrder = 10,
+		Parent = playerGui,
+	})
+	local bg = new("Frame", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.fromRGB(18, 20, 26),
+		BackgroundTransparency = 0.08,
+		Parent = gui,
+	}, {
+		new("UIGradient", {
+			Color = ColorSequence.new(Color3.fromRGB(40, 46, 60), Color3.fromRGB(10, 10, 14)),
+			Rotation = 90,
+		}),
+	})
+
+	new("TextLabel", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0.12, 0),
+		Size = UDim2.fromOffset(600, 20),
+		BackgroundTransparency = 1,
+		Text = "MANUAL THERAPY · ASMR",
+		Font = Enum.Font.GothamBold,
+		TextSize = 14,
+		TextColor3 = Color3.fromRGB(150, 170, 160),
+		Parent = bg,
+	})
+	local titleText = new("TextLabel", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0.12, 26),
+		Size = UDim2.fromOffset(800, 70),
+		BackgroundTransparency = 1,
+		Text = "Bone ASMR Simulator",
+		Font = Enum.Font.FredokaOne,
+		TextSize = 60,
+		TextColor3 = BONE,
+		TextStrokeTransparency = 0.5,
+		Parent = bg,
+	})
+	new("TextLabel", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0.12, 98),
+		Size = UDim2.fromOffset(600, 26),
+		BackgroundTransparency = 1,
+		Text = "도수치료 ASMR 시뮬레이터",
+		Font = Enum.Font.GothamBold,
+		TextSize = 20,
+		TextColor3 = Color3.fromRGB(210, 200, 180),
+		Parent = bg,
+	})
+
+	-- 부러진 뼈 두 개
+	local stage = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.52),
+		Size = UDim2.fromOffset(560, 160),
+		BackgroundTransparency = 1,
+		Parent = bg,
+	})
+	local left = makeBone(stage, 230)
+	left.Position = UDim2.new(0.5, -128, 0.5, 8)
+	local right = makeBone(stage, 230)
+	right.Position = UDim2.new(0.5, 118, 0.5, -22)
+	right.Rotation = -22
+
+	-- 스파크: 지지직 튀는 선들
+	local spark = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, -6, 0.5, -26),
+		Size = UDim2.fromOffset(80, 80),
+		BackgroundTransparency = 1,
+		Parent = stage,
+	})
+	local rays = {}
+	for i = 1, 7 do
+		local a = -150 + i * 22
+		local ray = new("Frame", {
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(28, 4),
+			Rotation = a,
+			BackgroundColor3 = Color3.fromRGB(255, 220, 90),
+			BorderSizePixel = 0,
+			Parent = spark,
+		}, { Util.corner(2) })
+		table.insert(rays, ray)
+	end
+	local star = new("TextLabel", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(40, 40),
+		BackgroundTransparency = 1,
+		Text = "✦",
+		TextSize = 34,
+		TextColor3 = Color3.fromRGB(255, 240, 160),
+		Parent = spark,
+	})
+
+	-- 로딩바
+	local barBg = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0.74, 0),
+		Size = UDim2.fromOffset(420, 18),
+		BackgroundColor3 = Color3.fromRGB(50, 54, 62),
+		Parent = bg,
+	}, { Util.corner(9), Util.stroke(BONE_EDGE, 2) })
+	local barFill = new("Frame", {
+		Size = UDim2.fromScale(0, 1),
+		BackgroundColor3 = BONE,
+		Parent = barBg,
+	}, { Util.corner(9) })
+	local loadText = new("TextLabel", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0.74, 26),
+		Size = UDim2.fromOffset(420, 22),
+		BackgroundTransparency = 1,
+		Text = "Loading...",
+		Font = Enum.Font.GothamBold,
+		TextSize = 17,
+		TextColor3 = Color3.fromRGB(200, 200, 200),
+		Parent = bg,
+	})
+	local startBtn = new("TextButton", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0.74, 0),
+		Size = UDim2.fromOffset(240, 58),
+		BackgroundColor3 = Color3.fromRGB(46, 110, 86),
+		Text = "시작하기",
+		Font = Enum.Font.GothamBold,
+		TextSize = 24,
+		TextColor3 = Color3.new(1, 1, 1),
+		Modal = true,
+		Visible = false,
+		Parent = bg,
+	}, { Util.corner(16), Util.stroke(Color3.fromRGB(220, 240, 230), 2) })
+
+	-- 애니메이션: 스파크 깜빡임 + 뼈 살짝 흔들림
+	local t0 = os.clock()
+	local anim = RunService.RenderStepped:Connect(function()
+		local t = os.clock() - t0
+		local flicker = (math.sin(t * 23) + math.sin(t * 37)) * 0.25 + 0.5
+		for i, ray in ipairs(rays) do
+			local len = 18 + 16 * ((math.sin(t * 17 + i * 1.7) + 1) / 2)
+			ray.Size = UDim2.fromOffset(len, 4)
+			ray.BackgroundTransparency = 0.6 - flicker * 0.6 + (i % 2) * 0.1
+		end
+		star.TextTransparency = 0.5 - flicker * 0.5
+		star.Rotation = t * 90
+		right.Rotation = -22 + math.sin(t * 3) * 1.5
+		titleText.Rotation = math.sin(t * 1.3) * 1.2
+	end)
+
+	-- 로딩: 최소 2초 + 준비 완료까지
+	task.spawn(function()
+		local p = 0
+		while p < 1 do
+			local dt = task.wait()
+			local target = ready() and 1 or 0.9
+			p = math.min(target, p + dt / 2.2)
+			barFill.Size = UDim2.fromScale(p, 1)
+			loadText.Text = "Loading... " .. math.floor(p * 100) .. "%"
+		end
+		barBg.Visible = false
+		loadText.Text = "준비 완료!"
+		loadText.Position = UDim2.new(0.5, 0, 0.74, 66)
+		startBtn.Visible = true
+		local s = new("UIScale", { Scale = 0.5, Parent = startBtn })
+		Util.tween(s, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
+	end)
+
+	startBtn.Activated:Connect(function()
+		startBtn.Visible = false
+		loadText.Visible = false
+		-- 큰 크랙: 뼈가 딱 맞춰지고 번쩍 + 흔들림
+		Util.tween(right, 0.12, { Rotation = 0, Position = UDim2.new(0.5, 102, 0.5, 8) }, Enum.EasingStyle.Back)
+		Util.tween(left, 0.12, { Position = UDim2.new(0.5, -112, 0.5, 8) }, Enum.EasingStyle.Back)
+		task.wait(0.12)
+		anim:Disconnect()
+		spark.Visible = false
+		local crack = new("TextLabel", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0.5, 0, 0.5, -70),
+			Size = UDim2.fromOffset(400, 90),
+			BackgroundTransparency = 1,
+			Text = "우드득!!",
+			Font = Enum.Font.FredokaOne,
+			TextSize = 72,
+			TextColor3 = Color3.new(1, 1, 1),
+			TextStrokeTransparency = 0,
+			Parent = stage,
+		})
+		local cs = new("UIScale", { Scale = 0.3, Parent = crack })
+		Util.tween(cs, 0.2, { Scale = 1.1 }, Enum.EasingStyle.Back)
+		local flash = new("Frame", {
+			Size = UDim2.fromScale(1, 1),
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BackgroundTransparency = 0.2,
+			ZIndex = 10,
+			Parent = gui,
+		})
+		Util.tween(flash, 0.5, { BackgroundTransparency = 1 })
+		-- 화면 흔들기
+		for i = 1, 10 do
+			local k = (10 - i) / 10
+			stage.Position = UDim2.new(0.5, math.random(-12, 12) * k, 0.52, math.random(-12, 12) * k)
+			task.wait(0.03)
+		end
+		stage.Position = UDim2.fromScale(0.5, 0.52)
+		task.wait(0.5)
+		-- 전체 페이드 아웃
+		for _, d in ipairs(gui:GetDescendants()) do
+			if d:IsA("TextLabel") then
+				Util.tween(d, 0.5, { TextTransparency = 1, TextStrokeTransparency = 1 })
+			elseif d:IsA("Frame") then
+				Util.tween(d, 0.5, { BackgroundTransparency = 1 })
+			elseif d:IsA("UIStroke") then
+				Util.tween(d, 0.5, { Transparency = 1 })
+			end
+		end
+		task.wait(0.55)
+		gui:Destroy()
+		onStart()
+	end)
+end
+
+return Title
+]]></ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX0000000F"><Properties><string name="Name">Util</string><ProtectedString name="Source"><![CDATA[-- 작은 도우미 함수들
+
+local TweenService = game:GetService("TweenService")
+
+local Util = {}
+
+-- Instance 만들기: Util.new("Frame", {Size = ..., Parent = ...}, {자식들})
+function Util.new(className, props, children)
+	local obj = Instance.new(className)
+	local parent = nil
+	if props then
+		for k, v in pairs(props) do
+			if k == "Parent" then
+				parent = v
+			else
+				obj[k] = v
+			end
+		end
+	end
+	if children then
+		for _, c in ipairs(children) do
+			c.Parent = obj
+		end
+	end
+	if parent then
+		obj.Parent = parent
+	end
+	return obj
+end
+
+function Util.corner(px)
+	return Util.new("UICorner", { CornerRadius = UDim.new(0, px) })
+end
+
+function Util.round()
+	return Util.new("UICorner", { CornerRadius = UDim.new(0.5, 0) })
+end
+
+function Util.stroke(color, thickness, transparency)
+	return Util.new("UIStroke", {
+		Color = color,
+		Thickness = thickness or 2,
+		Transparency = transparency or 0,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	})
+end
+
+function Util.tween(obj, time, props, style, direction)
+	local tw = TweenService:Create(
+		obj,
+		TweenInfo.new(time, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out),
+		props
+	)
+	tw:Play()
+	return tw
+end
+
+function Util.lerp(a, b, t)
+	return a + (b - a) * t
+end
+
+function Util.clamp(x, a, b)
+	if x < a then
+		return a
+	elseif x > b then
+		return b
+	end
+	return x
+end
+
+function Util.pick(list)
+	return list[math.random(1, #list)]
+end
+
+return Util
+]]></ProtectedString></Properties></Item>
+<Item class="Folder" referent="RBX00000011"><Properties><string name="Name">fix</string></Properties><Item class="ModuleScript" referent="RBX00000010"><Properties><string name="Name">Hold</string><ProtectedString name="Source"><![CDATA[-- 교정 방식 "hold": 꾹 눌러 압력을 모으고 초록 구간에서 놓기
+-- 부위/환자마다 다른 방식을 만들고 싶으면 이 파일을 복사해서
+-- 같은 형태(Method.run(ctx))로 만들고 Config.Patients[n].fix 에 이름을 적으면 됨
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local Util = require(script.Parent.Parent:WaitForChild("Util"))
+local new = Util.new
+
+local Hold = {}
+
+local RING = 190 -- 압력 1.0 일 때 지름(px)
+
+local function ring(parent, diameter, color, thickness, transparency)
+	return new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(diameter, diameter),
+		BackgroundTransparency = 1,
+		ZIndex = 11,
+		Parent = parent,
+	}, { Util.round(), Util.stroke(color, thickness, transparency) })
+end
+
+local function makeGauge(parent)
+	local holder = new("Frame", {
+		Name = "Pressure",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(RING + 20, RING + 20),
+		BackgroundTransparency = 1,
+		ZIndex = 10,
+		Parent = parent,
+	})
+	-- 초록 구간 (0.68 ~ 0.88) 표시
+	-- UIStroke 는 테두리 바깥쪽으로 그려지므로 안쪽 지름(WIN0)에 두께를 줌
+	local band = (Config.WIN1 - Config.WIN0) * RING / 2
+	ring(holder, Config.WIN0 * RING, Color3.fromRGB(80, 220, 120), band, 0.55)
+	ring(holder, Config.WIN0 * RING, Color3.fromRGB(80, 220, 120), 2, 0)
+	ring(holder, Config.WIN1 * RING, Color3.fromRGB(80, 220, 120), 2, 0)
+	-- 최대(과압) 한계선
+	ring(holder, RING, Color3.fromRGB(255, 90, 80), 3, 0.2)
+	-- 차오르는 원
+	local fill = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(0, 0),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BackgroundTransparency = 0.55,
+		ZIndex = 12,
+		Parent = holder,
+	}, { Util.round(), Util.stroke(Color3.new(1, 1, 1), 3, 0) })
+	-- 손 (꾹 누르는 손)
+	local hand = new("TextLabel", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 34, 0.5, -30),
+		Size = UDim2.fromOffset(70, 70),
+		BackgroundTransparency = 1,
+		Text = "🖐",
+		TextSize = 56,
+		Rotation = -20,
+		ZIndex = 14,
+		Parent = holder,
+	})
+	return holder, fill, hand
+end
+
+local function zoneColor(t)
+	if t < Config.WEAK_MIN then
+		return Color3.fromRGB(235, 235, 235)
+	elseif t < Config.WIN0 then
+		return Color3.fromRGB(255, 220, 110)
+	elseif t <= Config.WIN1 then
+		return Color3.fromRGB(90, 230, 120)
+	end
+	return Color3.fromRGB(255, 80, 70)
+end
+
+-- 3D 파티클(뼈가루 같은 반짝임) 한 번 터뜨리기
+local function burst(position, color, count)
+	local att = Instance.new("Attachment")
+	att.WorldPosition = position
+	att.Parent = workspace.Terrain
+	local pe = Instance.new("ParticleEmitter")
+	pe.Color = ColorSequence.new(color)
+	pe.LightEmission = 0.8
+	pe.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.25),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	pe.Speed = NumberRange.new(4, 10)
+	pe.Lifetime = NumberRange.new(0.3, 0.7)
+	pe.SpreadAngle = Vector2.new(180, 180)
+	pe.Drag = 4
+	pe.Enabled = false
+	pe.Parent = att
+	pe:Emit(count)
+	task.delay(1.5, function()
+		att:Destroy()
+	end)
+end
+
+-- ctx = {hud, cam, patient, stats, onHurt(), onDone()}
+function Hold.run(ctx)
+	local hud, cam, patient, stats = ctx.hud, ctx.cam, ctx.patient, ctx.stats
+	local camera = workspace.CurrentCamera
+	local holder, fill, hand = makeGauge(hud.fxLayer())
+
+	local pressing = false
+	local tension = 0
+	local locked = false
+	local conns = {}
+
+	local function screenPoint()
+		local p = camera:WorldToViewportPoint(patient:painPosition())
+		return Vector2.new(p.X, p.Y)
+	end
+
+	local function updateStatus()
+		local align = math.floor((1 - patient.theta / (Config.TH0 * 1.2)) * 100 + 0.5)
+		hud.setStatus(
+			string.format("뼈 틀어짐 %.1f°  ·  정렬 %d%%", patient.theta, Util.clamp(align, 0, 100)),
+			patient.theta < 6 and Color3.fromRGB(120, 240, 150) or Color3.fromRGB(255, 210, 150)
+		)
+	end
+	updateStatus()
+
+	local function cleanup()
+		for _, c in ipairs(conns) do
+			c:Disconnect()
+		end
+		holder:Destroy()
+		hud.setStatus(nil)
+	end
+
+	local function textPos()
+		return screenPoint() + Vector2.new(0, -110)
+	end
+
+	local function hurt()
+		patient:setTheta(math.min(Config.TH0 * 1.2, patient.theta + Config.OVER_PENALTY))
+		stats.hurt = stats.hurt + 1
+		cam.shake(0.9)
+		hud.popText("아야!!", textPos(), Color3.fromRGB(255, 122, 106), 42)
+		hud.flash(0.35, Color3.fromRGB(255, 60, 50))
+		burst(patient:painPosition(), Color3.fromRGB(255, 122, 106), 10)
+		patient:flinch()
+		ctx.onHurt()
+	end
+
+	local function checkDone()
+		updateStatus()
+		if patient.theta <= Config.CURED_AT and not locked then
+			locked = true
+			patient:setTheta(0)
+			updateStatus()
+			task.delay(1.3, function()
+				cleanup()
+				ctx.onDone()
+			end)
+		end
+	end
+
+	local function release()
+		if not pressing then
+			return
+		end
+		pressing = false
+		local t = tension
+		tension = 0
+		if t < Config.WEAK_MIN then
+			hud.popText("스윽…", textPos(), Color3.fromRGB(207, 216, 224), 26)
+		elseif t < Config.WIN0 then
+			patient:setTheta(math.max(0, patient.theta - Config.SOFT_FIX))
+			stats.soft = stats.soft + 1
+			cam.shake(0.45)
+			hud.popText(Util.pick({ "톡", "탁", "똑" }), textPos(), Color3.fromRGB(255, 224, 138), 32)
+			burst(patient:painPosition(), Color3.fromRGB(255, 224, 138), 8)
+		elseif t <= Config.WIN1 then
+			patient:setTheta(math.max(0, patient.theta - Config.PERFECT_FIX))
+			stats.perfect = stats.perfect + 1
+			cam.shake(1.1)
+			hud.flash(0.55)
+			hud.popText(Util.pick({ "뚜둑!", "우드득!", "크드득!", "뚝!" }), textPos(), Color3.new(1, 1, 1), 48)
+			burst(patient:painPosition(), Color3.fromRGB(255, 243, 196), 26)
+		else
+			hurt()
+		end
+		checkDone()
+	end
+
+	table.insert(
+		conns,
+		RunService.RenderStepped:Connect(function(dt)
+			if pressing and not locked then
+				tension = tension + dt * (Config.TENSION_BASE + Config.TENSION_GROW * tension)
+				if tension >= 1 then
+					-- 너무 오래 누르면 자동 과압
+					pressing = false
+					tension = 0
+					hurt()
+					checkDone()
+				end
+			end
+			local pos = screenPoint()
+			holder.Position = UDim2.fromOffset(pos.X, pos.Y)
+			local d = math.max(0, tension) * RING
+			fill.Size = UDim2.fromOffset(d, d)
+			local col = zoneColor(tension)
+			fill.BackgroundColor3 = col
+			fill:FindFirstChildOfClass("UIStroke").Color = col
+			-- 누르는 동안 손이 내려가고 덜덜 떨림
+			local shakeK = pressing and tension * 3 or 0
+			hand.Position = UDim2.new(
+				0.5,
+				(pressing and 14 or 34) + (math.random() - 0.5) * shakeK,
+				0.5,
+				(pressing and -8 or -30) + (math.random() - 0.5) * shakeK
+			)
+			hand.TextSize = pressing and 50 or 56
+			holder.Visible = not locked
+			patient:updatePose(dt)
+		end)
+	)
+
+	local function isPress(input)
+		return input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch
+	end
+
+	table.insert(
+		conns,
+		UserInputService.InputBegan:Connect(function(input, processed)
+			if processed or locked or not isPress(input) then
+				return
+			end
+			pressing = true
+			tension = 0
+		end)
+	)
+	table.insert(
+		conns,
+		UserInputService.InputEnded:Connect(function(input)
+			if isPress(input) then
+				release()
+			end
+		end)
+	)
+end
+
+return Hold
+]]></ProtectedString></Properties></Item>
+</Item>
+</Item>
+</Item>
+</Item>
+</roblox>

@@ -1,0 +1,154 @@
+-- 게임 전체에서 쓰는 수치와 데이터 (서버/클라이언트 공용)
+-- 조작 수치는 웹 프로토타입(docs/prototype/index.html)에서 그대로 가져옴
+
+local Config = {}
+
+----------------------------------------------------------------
+-- 교정(Fix) 수치
+----------------------------------------------------------------
+Config.TH0 = 24 -- 시작 정렬 오차(도)
+Config.TH0_RANDOM = 0.08 -- ±8% 랜덤
+Config.CURED_AT = 0.6 -- 이 값 이하가 되면 완치
+Config.TENSION_BASE = 0.42 -- 압력 증가: dt * (BASE + GROW * tension)
+Config.TENSION_GROW = 0.28
+Config.WEAK_MIN = 0.35 -- 이보다 약하면 변화 없음
+Config.WIN0 = 0.68 -- 완벽 구간 시작
+Config.WIN1 = 0.88 -- 완벽 구간 끝 (넘으면 과압)
+Config.SOFT_FIX = 3.5 -- 약한 교정: -3.5도
+Config.PERFECT_FIX = 8.5 -- 완벽 교정: -8.5도
+Config.OVER_PENALTY = 3 -- 과압: +3도 (최대 TH0 * 1.2)
+
+----------------------------------------------------------------
+-- 아픈 곳 찾기 수치 (화면 픽셀 기준, 프로토타입은 960px 폭 기준)
+----------------------------------------------------------------
+Config.HIT_SLACK = 8 -- 정답 반경 + 8px 까지 정답
+Config.HEAT_FALLOFF = 300 -- heat = clamp(1 - (거리 - 반경) / 300, 0, 1)
+Config.REF_WIDTH = 960 -- 픽셀 수치를 화면 폭에 맞춰 늘리기 위한 기준 폭
+Config.PAIN_RADIUS_STUDS = 0.55 -- 정답 반경(월드 기준)
+Config.PAIN_RADIUS_MIN_PX = 26
+
+----------------------------------------------------------------
+-- 별점: 실수(과압 + 오답) 합계
+----------------------------------------------------------------
+function Config.starsFor(mistakes)
+	if mistakes <= 2 then
+		return 3
+	elseif mistakes <= 6 then
+		return 2
+	end
+	return 1
+end
+
+----------------------------------------------------------------
+-- 환자 5명
+-- joint: 아픈 곳 위치(Attachment)와 틀어지는 관절(Motor6D)
+--        침대에 누우면 몸 왼쪽이 카메라를 향하므로 Left 관절을 씀
+-- fix:   교정 방식. 지금은 "hold"(꾹 눌렀다 떼기) 하나뿐.
+--        나중에 부위/환자마다 다른 방식을 src/client/fix/ 에 추가하면 됨
+----------------------------------------------------------------
+local function rgb(hex)
+	return Color3.fromHex(hex)
+end
+
+Config.Patients = {
+	{
+		who = "등산 다녀온 아저씨",
+		ko = "다리가 아파요… 무릎이 시큰거려요.",
+		en = "My leg hurts.",
+		part = "무릎 · Knee",
+		done = "오오… 다리가 가벼워졌어요!",
+		skin = rgb("#e9b999"),
+		shirt = rgb("#4d7fb8"),
+		pants = rgb("#3a4252"),
+		hair = rgb("#2b2622"),
+		joint = { part = "LeftLowerLeg", attachment = "LeftKneeRigAttachment", motor = "LeftKnee", axis = "X" },
+		fix = "hold",
+	},
+	{
+		who = "야근하는 직장인",
+		ko = "어깨가 안 올라가요…",
+		en = "My shoulder is stuck.",
+		part = "어깨 · Shoulder",
+		done = "어깨가 날아갈 것 같아요!",
+		skin = rgb("#efc7a6"),
+		shirt = rgb("#8a5fb0"),
+		pants = rgb("#2e3340"),
+		hair = rgb("#1f1a17"),
+		joint = {
+			part = "LeftUpperArm",
+			attachment = "LeftShoulderRigAttachment",
+			motor = "LeftShoulder",
+			axis = "Z",
+		},
+		fix = "hold",
+	},
+	{
+		who = "거북목 대학생",
+		ko = "목이 뻣뻣해서 고개를 못 돌려요.",
+		en = "My neck is stiff.",
+		part = "목 · Neck",
+		done = "와, 고개가 돌아가요!",
+		skin = rgb("#f0cdb0"),
+		shirt = rgb("#c9594f"),
+		pants = rgb("#3d4a5c"),
+		hair = rgb("#3a2a1c"),
+		joint = { part = "Head", attachment = "NeckRigAttachment", motor = "Neck", axis = "Y" },
+		fix = "hold",
+	},
+	{
+		who = "이사 도운 아주머니",
+		ko = "허리가 끊어질 것 같아요.",
+		en = "My lower back is killing me.",
+		part = "허리 · Lower back",
+		done = "아이고 시원해라, 십 년은 젊어졌네!",
+		skin = rgb("#e6b490"),
+		shirt = rgb("#4aa08a"),
+		pants = rgb("#5a4a6a"),
+		hair = rgb("#4a3a32"),
+		joint = { part = "UpperTorso", attachment = "WaistRigAttachment", motor = "Waist", axis = "Z" },
+		fix = "hold",
+	},
+	{
+		who = "축구하다 삐끗한 청년",
+		ko = "발목이 시큰거려요.",
+		en = "My ankle hurts.",
+		part = "발목 · Ankle",
+		done = "다시 뛸 수 있겠어요!",
+		skin = rgb("#d9a07a"),
+		shirt = rgb("#e0a82e"),
+		pants = rgb("#2f4f7a"),
+		hair = rgb("#17130f"),
+		joint = { part = "LeftFoot", attachment = "LeftAnkleRigAttachment", motor = "LeftAnkle", axis = "Z" },
+		fix = "hold",
+	},
+}
+
+----------------------------------------------------------------
+-- 맵 배치 (서버 MapBuilder와 클라이언트가 같이 씀)
+----------------------------------------------------------------
+local FLOOR = 0.2
+Config.Layout = {
+	floorY = FLOOR,
+	-- 침대: x 방향으로 길게, 머리는 +x 쪽
+	bedCenter = Vector3.new(16, FLOOR, -25),
+	bedSize = Vector3.new(10, 2.8, 4.2),
+	-- 의사(플레이어)가 서는 자리 (진찰 카메라 뒤쪽이라 화면에 안 걸림)
+	doctorSpot = CFrame.lookAt(Vector3.new(16, FLOOR + 3, -15), Vector3.new(16, FLOOR + 3, -25)),
+	-- 줄 선 환자 위치 (1번이 맨 앞). 모두 침대 쪽(-z)을 봄
+	queue = {
+		Vector3.new(9, FLOOR, -15),
+		Vector3.new(9, FLOOR, -11.5),
+		Vector3.new(9, FLOOR, -8),
+		Vector3.new(9, FLOOR, -4.5),
+		Vector3.new(9, FLOOR, -1),
+	},
+	-- 진찰 카메라 (침대 위에서 내려다봄)
+	examCameraPos = Vector3.new(16.5, FLOOR + 12.5, -16.5),
+	examCameraFocus = Vector3.new(16.5, FLOOR + 3, -25),
+	-- 타이틀 화면에서 보여줄 건물 정면
+	titleCameraPos = Vector3.new(-14, 9, 42),
+	titleCameraFocus = Vector3.new(0, 10, 8),
+	spawn = Vector3.new(0, FLOOR, 32),
+}
+
+return Config

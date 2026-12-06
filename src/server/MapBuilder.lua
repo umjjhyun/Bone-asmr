@@ -1,0 +1,464 @@
+-- 한의원 맵을 코드로 만든다. (스튜디오에서 직접 꾸미고 싶으면
+-- 플레이 중 생성된 workspace.Clinic 을 복사해 붙여넣고 이 스크립트를 끄면 됨)
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Lighting = game:GetService("Lighting")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local L = Config.Layout
+
+local MapBuilder = {}
+
+local WOOD = Color3.fromRGB(150, 104, 66)
+local WOOD_DARK = Color3.fromRGB(98, 64, 40)
+local WOOD_LIGHT = Color3.fromRGB(196, 150, 104)
+local WALL = Color3.fromRGB(239, 228, 206)
+local WALL_OUT = Color3.fromRGB(214, 199, 174)
+local MINT = Color3.fromRGB(170, 214, 196)
+
+local function part(parent, props)
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Material = Enum.Material.SmoothPlastic
+	for k, v in pairs(props) do
+		p[k] = v
+	end
+	p.Parent = parent
+	return p
+end
+
+-- 아래쪽 면 기준으로 놓기 (y = 바닥 높이)
+local function block(parent, name, size, x, y, z, color, material)
+	return part(parent, {
+		Name = name,
+		Size = size,
+		Position = Vector3.new(x, y + size.Y / 2, z),
+		Color = color,
+		Material = material or Enum.Material.SmoothPlastic,
+	})
+end
+
+local function surfaceText(p, face, text, color, bg, font)
+	local sg = Instance.new("SurfaceGui")
+	sg.Face = face
+	sg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	sg.PixelsPerStud = 40
+	sg.LightInfluence = 0.4
+	sg.Parent = p
+	local t = Instance.new("TextLabel")
+	t.Size = UDim2.fromScale(1, 1)
+	t.BackgroundTransparency = bg and 0 or 1
+	if bg then
+		t.BackgroundColor3 = bg
+	end
+	t.Text = text
+	t.TextScaled = true
+	t.Font = font or Enum.Font.GothamBold
+	t.TextColor3 = color
+	t.Parent = sg
+	return t
+end
+
+local function lamp(parent, x, z)
+	local y = 16 - 0.4
+	local p = part(parent, {
+		Name = "Lamp",
+		Size = Vector3.new(4, 0.3, 4),
+		Position = Vector3.new(x, y, z),
+		Color = Color3.fromRGB(255, 246, 225),
+		Material = Enum.Material.Neon,
+		CastShadow = false,
+	})
+	local light = Instance.new("PointLight")
+	light.Range = 26
+	light.Brightness = 1.1
+	light.Color = Color3.fromRGB(255, 232, 196)
+	light.Shadows = true
+	light.Parent = p
+end
+
+local function plant(parent, x, z)
+	local f = L.floorY
+	part(parent, {
+		Name = "Pot",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(2, 1.6, 1.6),
+		CFrame = CFrame.new(x, f + 1, z) * CFrame.Angles(0, 0, math.rad(90)),
+		Color = Color3.fromRGB(120, 72, 50),
+	})
+	part(parent, {
+		Name = "Leaves",
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.new(3, 3, 3),
+		Position = Vector3.new(x, f + 3.4, z),
+		Color = Color3.fromRGB(78, 140, 82),
+		Material = Enum.Material.Grass,
+	})
+end
+
+local function tree(parent, x, z)
+	part(parent, {
+		Name = "Trunk",
+		Size = Vector3.new(1.4, 8, 1.4),
+		Position = Vector3.new(x, 4, z),
+		Color = WOOD_DARK,
+		Material = Enum.Material.Wood,
+	})
+	part(parent, {
+		Name = "Crown",
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.new(7, 7, 7),
+		Position = Vector3.new(x, 10, z),
+		Color = Color3.fromRGB(88, 150, 84),
+		Material = Enum.Material.Grass,
+	})
+end
+
+local HERBS = { "당귀", "감초", "인삼", "황기", "천궁", "작약", "숙지황", "백출", "복령", "진피", "계지", "대추" }
+
+local function herbCabinet(parent)
+	local model = Instance.new("Model")
+	model.Name = "HerbCabinet"
+	model.Parent = parent
+	local f = L.floorY
+	local cx, cz = -13, -38.6
+	local w, h, d = 18, 9, 2
+	block(model, "Body", Vector3.new(w, h, d), cx, f, cz, WOOD_DARK, Enum.Material.Wood)
+	local cols, rows = 9, 7
+	local dw, dh = (w - 0.6) / cols, (h - 0.6) / rows
+	local frontZ = cz + d / 2
+	local n = 0
+	for r = 0, rows - 1 do
+		for c = 0, cols - 1 do
+			n = n + 1
+			local x = cx - w / 2 + 0.3 + dw * (c + 0.5)
+			local y = f + 0.3 + dh * (r + 0.5)
+			local drawer = part(model, {
+				Name = "Drawer",
+				Size = Vector3.new(dw - 0.15, dh - 0.15, 0.2),
+				Position = Vector3.new(x, y, frontZ + 0.1),
+				Color = WOOD_LIGHT,
+				Material = Enum.Material.Wood,
+			})
+			part(model, {
+				Name = "Knob",
+				Size = Vector3.new(0.25, 0.25, 0.25),
+				Position = Vector3.new(x, y - dh * 0.18, frontZ + 0.3),
+				Color = Color3.fromRGB(205, 170, 90),
+				Material = Enum.Material.Metal,
+			})
+			-- 서랍 위쪽에 약재 이름표
+			local label = part(model, {
+				Name = "Label",
+				Size = Vector3.new(dw * 0.62, dh * 0.3, 0.05),
+				Position = Vector3.new(x, y + dh * 0.17, frontZ + 0.23),
+				Color = Color3.fromRGB(245, 236, 212),
+				CastShadow = false,
+			})
+			surfaceText(label, Enum.NormalId.Back, HERBS[(n - 1) % #HERBS + 1], Color3.fromRGB(70, 40, 28))
+		end
+	end
+	-- 위에 놓인 약탕기/저울 느낌의 소품
+	block(model, "Top", Vector3.new(w + 0.6, 0.4, d + 0.4), cx, f + h, cz, WOOD, Enum.Material.Wood)
+	part(model, {
+		Name = "Jar",
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.new(1.6, 1.6, 1.6),
+		Position = Vector3.new(cx - 6, f + h + 1.2, cz),
+		Color = Color3.fromRGB(84, 60, 44),
+	})
+	part(model, {
+		Name = "Jar",
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.new(1.2, 1.2, 1.2),
+		Position = Vector3.new(cx + 5, f + h + 1, cz),
+		Color = Color3.fromRGB(150, 60, 50),
+	})
+	return model
+end
+
+local function treatmentBed(parent)
+	local model = Instance.new("Model")
+	model.Name = "TreatmentBed"
+	model.Parent = parent
+	local c, s = L.bedCenter, L.bedSize
+	local f = L.floorY
+	-- 다리 4개
+	for _, sx in ipairs({ -1, 1 }) do
+		for _, sz in ipairs({ -1, 1 }) do
+			block(
+				model,
+				"Leg",
+				Vector3.new(0.5, s.Y - 0.8, 0.5),
+				c.X + sx * (s.X / 2 - 0.5),
+				f,
+				c.Z + sz * (s.Z / 2 - 0.5),
+				Color3.fromRGB(180, 184, 190),
+				Enum.Material.Metal
+			)
+		end
+	end
+	local frame = block(
+		model,
+		"Frame",
+		Vector3.new(s.X, 0.4, s.Z),
+		c.X,
+		f + s.Y - 0.8,
+		c.Z,
+		Color3.fromRGB(180, 184, 190),
+		Enum.Material.Metal
+	)
+	local mattress = block(
+		model,
+		"Mattress",
+		Vector3.new(s.X - 0.2, 0.6, s.Z - 0.2),
+		c.X,
+		f + s.Y - 0.4,
+		c.Z,
+		MINT,
+		Enum.Material.Fabric
+	)
+	-- 얼굴 구멍 대신 베개
+	block(
+		model,
+		"Pillow",
+		Vector3.new(1.6, 0.35, 2.6),
+		c.X + s.X / 2 - 1.2,
+		f + s.Y + 0.2,
+		c.Z,
+		Color3.fromRGB(250, 250, 245),
+		Enum.Material.Fabric
+	)
+	-- 진료 시작 버튼 (ProximityPrompt)
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "CallPrompt"
+	prompt.ActionText = "다음 환자 부르기"
+	prompt.ObjectText = "진료 침대"
+	prompt.KeyboardKeyCode = Enum.KeyCode.E
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = 12
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = mattress
+	-- 옆 작은 탁자
+	block(model, "SideTable", Vector3.new(2.4, 3, 2.4), c.X - s.X / 2 - 2, f, c.Z - 0.5, WOOD, Enum.Material.Wood)
+	part(model, {
+		Name = "Towel",
+		Size = Vector3.new(1.8, 0.3, 1.2),
+		Position = Vector3.new(c.X - s.X / 2 - 2, f + 3.15, c.Z - 0.5),
+		Color = Color3.fromRGB(255, 255, 255),
+		Material = Enum.Material.Fabric,
+	})
+	return model
+end
+
+local function poster(parent, text, sub, x, y, z, ry)
+	local p = part(parent, {
+		Name = "Poster",
+		Size = Vector3.new(5, 6.5, 0.1),
+		CFrame = CFrame.new(x, y, z) * CFrame.Angles(0, math.rad(ry), 0),
+		Color = Color3.fromRGB(250, 246, 236),
+		CastShadow = false,
+	})
+	local sg = Instance.new("SurfaceGui")
+	sg.Face = Enum.NormalId.Back
+	sg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	sg.PixelsPerStud = 40
+	sg.LightInfluence = 0.4
+	sg.Parent = p
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.fromScale(1, 0.2)
+	title.BackgroundTransparency = 1
+	title.Text = text
+	title.TextScaled = true
+	title.Font = Enum.Font.GothamBold
+	title.TextColor3 = Color3.fromRGB(150, 50, 40)
+	title.Parent = sg
+	-- 사람 모양 실루엣 + 점 (경혈도 느낌)
+	local body = Instance.new("TextLabel")
+	body.Position = UDim2.fromScale(0, 0.18)
+	body.Size = UDim2.fromScale(1, 0.68)
+	body.BackgroundTransparency = 1
+	body.Text = "🧍"
+	body.TextScaled = true
+	body.TextColor3 = Color3.fromRGB(120, 90, 70)
+	body.Parent = sg
+	local s = Instance.new("TextLabel")
+	s.Position = UDim2.fromScale(0, 0.86)
+	s.Size = UDim2.fromScale(1, 0.12)
+	s.BackgroundTransparency = 1
+	s.Text = sub
+	s.TextScaled = true
+	s.Font = Enum.Font.Gotham
+	s.TextColor3 = Color3.fromRGB(90, 70, 60)
+	s.Parent = sg
+end
+
+function MapBuilder.build()
+	local old = workspace:FindFirstChild("Clinic")
+	if old then
+		old:Destroy()
+	end
+	local root = Instance.new("Folder")
+	root.Name = "Clinic"
+	root.Parent = workspace
+
+	local f = L.floorY
+
+	----------------------------------------------------------------
+	-- 바깥: 땅, 길, 나무
+	----------------------------------------------------------------
+	part(root, {
+		Name = "Ground",
+		Size = Vector3.new(400, 1, 400),
+		Position = Vector3.new(0, -0.5, 0),
+		Color = Color3.fromRGB(110, 150, 90),
+		Material = Enum.Material.Grass,
+	})
+	part(root, {
+		Name = "Road",
+		Size = Vector3.new(400, 0.1, 14),
+		Position = Vector3.new(0, 0.05, 50),
+		Color = Color3.fromRGB(70, 72, 78),
+		Material = Enum.Material.Asphalt,
+	})
+	part(root, {
+		Name = "Path",
+		Size = Vector3.new(8, 0.1, 33),
+		Position = Vector3.new(0, 0.1, 27),
+		Color = Color3.fromRGB(200, 190, 170),
+		Material = Enum.Material.Slate,
+	})
+	for _, pos in ipairs({ { -40, 20 }, { 40, 18 }, { -45, -20 }, { 45, -30 }, { -28, 30 }, { 30, 32 } }) do
+		tree(root, pos[1], pos[2])
+	end
+
+	local spawn = Instance.new("SpawnLocation")
+	spawn.Name = "Spawn"
+	spawn.Anchored = true
+	spawn.Size = Vector3.new(6, 0.2, 6)
+	spawn.Position = L.spawn
+	spawn.Transparency = 1
+	spawn.CanCollide = false
+	spawn.Neutral = true
+	spawn.Duration = 0
+	spawn.Parent = root
+	local decal = spawn:FindFirstChildOfClass("Decal")
+	if decal then
+		decal:Destroy()
+	end
+
+	----------------------------------------------------------------
+	-- 건물 (x -30..30, z -40..10, 높이 16)
+	----------------------------------------------------------------
+	local building = Instance.new("Model")
+	building.Name = "Building"
+	building.Parent = root
+	block(building, "Floor", Vector3.new(60, f, 50), 0, 0, -15, WOOD, Enum.Material.WoodPlanks)
+	block(building, "WallBack", Vector3.new(62, 16, 1), 0, 0, -40.5, WALL)
+	block(building, "WallLeft", Vector3.new(1, 16, 50), -30.5, 0, -15, WALL)
+	block(building, "WallRight", Vector3.new(1, 16, 50), 30.5, 0, -15, WALL)
+	block(building, "WallFrontL", Vector3.new(26.5, 16, 1), -17.25, 0, 10.5, WALL_OUT)
+	block(building, "WallFrontR", Vector3.new(26.5, 16, 1), 17.25, 0, 10.5, WALL_OUT)
+	block(building, "Lintel", Vector3.new(8, 6, 1), 0, 10, 10.5, WALL_OUT)
+	block(building, "Roof", Vector3.new(64, 1, 54), 0, 16, -15, Color3.fromRGB(90, 70, 60))
+	-- 기와 처마 느낌
+	block(building, "Eave", Vector3.new(66, 0.8, 3), 0, 15.6, 12, Color3.fromRGB(60, 62, 70), Enum.Material.Slate)
+	-- 문틀
+	block(building, "DoorFrameL", Vector3.new(0.6, 10, 1.4), -4.3, 0, 10.5, WOOD_DARK, Enum.Material.Wood)
+	block(building, "DoorFrameR", Vector3.new(0.6, 10, 1.4), 4.3, 0, 10.5, WOOD_DARK, Enum.Material.Wood)
+	block(building, "DoorFrameT", Vector3.new(9.2, 0.6, 1.4), 0, 9.7, 10.5, WOOD_DARK, Enum.Material.Wood)
+	-- 창문
+	for _, x in ipairs({ -18, 18 }) do
+		part(building, {
+			Name = "Window",
+			Size = Vector3.new(8, 5, 0.2),
+			Position = Vector3.new(x, 7, 11.05),
+			Color = Color3.fromRGB(170, 210, 230),
+			Material = Enum.Material.Glass,
+			Transparency = 0.3,
+		})
+	end
+	-- 안쪽 벽 아래 나무 몰딩
+	block(building, "Wainscot", Vector3.new(60, 3, 0.3), 0, f, -39.85, WOOD, Enum.Material.Wood)
+
+	----------------------------------------------------------------
+	-- 간판 「한의원」 + 십자
+	----------------------------------------------------------------
+	local sign = block(building, "Sign", Vector3.new(22, 4.2, 0.8), 0, 10.8, 11.4, Color3.fromRGB(40, 60, 52))
+	surfaceText(sign, Enum.NormalId.Back, "한 의 원", Color3.fromRGB(255, 244, 214))
+	local crossBox = block(building, "CrossBox", Vector3.new(5, 5, 0.8), 0, 16.6, 11.4, Color3.fromRGB(250, 250, 250))
+	block(building, "CrossV", Vector3.new(1.3, 4, 0.3), 0, 17.1, 11.9, Color3.fromRGB(210, 40, 40), Enum.Material.Neon)
+	block(building, "CrossH", Vector3.new(4, 1.3, 0.3), 0, 18.45, 11.9, Color3.fromRGB(210, 40, 40), Enum.Material.Neon)
+
+	----------------------------------------------------------------
+	-- 실내
+	----------------------------------------------------------------
+	local interior = Instance.new("Folder")
+	interior.Name = "Interior"
+	interior.Parent = root
+
+	herbCabinet(interior)
+	treatmentBed(interior)
+
+	-- 접수 데스크
+	local desk = block(interior, "Desk", Vector3.new(10, 3.6, 3), -16, f, 1, WOOD, Enum.Material.Wood)
+	block(interior, "DeskTop", Vector3.new(10.6, 0.3, 3.6), -16, f + 3.6, 1, WOOD_LIGHT, Enum.Material.Wood)
+	local deskSign = part(interior, {
+		Name = "DeskSign",
+		Size = Vector3.new(4, 1.2, 0.1),
+		Position = Vector3.new(-16, f + 2.2, 2.56),
+		Color = Color3.fromRGB(250, 246, 236),
+	})
+	surfaceText(deskSign, Enum.NormalId.Back, "접 수", Color3.fromRGB(90, 50, 30))
+
+	-- 대기 의자 (줄 옆)
+	for i = 0, 3 do
+		local z = -12 + i * 3.2
+		block(interior, "Seat", Vector3.new(2.4, 1.8, 2.4), 27.5, f, z, Color3.fromRGB(120, 160, 150))
+		block(interior, "SeatBack", Vector3.new(0.5, 2.4, 2.4), 28.9, f + 1.8, z, Color3.fromRGB(100, 140, 130))
+	end
+
+	-- 바닥에 줄 서는 자리 표시
+	for i, pos in ipairs(L.queue) do
+		local mark = part(interior, {
+			Name = "QueueMark" .. i,
+			Size = Vector3.new(2.6, 0.05, 2.6),
+			Position = pos + Vector3.new(0, 0.03, 0),
+			Color = Color3.fromRGB(230, 200, 120),
+			CanCollide = false,
+			CastShadow = false,
+		})
+	end
+
+	-- 칸막이 (진료 공간)
+	block(interior, "Partition", Vector3.new(0.4, 7, 12), 4, f, -30, Color3.fromRGB(240, 236, 226))
+
+	poster(interior, "경혈도", "Acupoints", 24, f + 6, -39.9, 0)
+	poster(interior, "척추 건강", "Spine care", 29.9, f + 6, -28, -90)
+
+	plant(interior, -27, 7)
+	plant(interior, 27, 7)
+	plant(interior, -27, -37)
+
+	for _, x in ipairs({ -15, 0, 15 }) do
+		for _, z in ipairs({ -30, -15, 0 }) do
+			lamp(interior, x, z)
+		end
+	end
+
+	----------------------------------------------------------------
+	-- 조명
+	----------------------------------------------------------------
+	Lighting.ClockTime = 14.5
+	Lighting.Brightness = 2
+	Lighting.Ambient = Color3.fromRGB(95, 85, 75)
+	Lighting.OutdoorAmbient = Color3.fromRGB(140, 130, 120)
+	Lighting.EnvironmentDiffuseScale = 0.6
+	Lighting.EnvironmentSpecularScale = 0.3
+
+	return root
+end
+
+return MapBuilder
