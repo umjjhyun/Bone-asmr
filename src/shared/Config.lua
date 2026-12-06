@@ -43,6 +43,9 @@ end
 -- 환자 5명
 -- joint: 아픈 곳 위치(Attachment)와 틀어지는 관절(Motor6D)
 --        침대에 누우면 몸 왼쪽이 카메라를 향하므로 Left 관절을 씀
+-- id:    도감 저장용 고유 이름 (바꾸면 저장된 수집 기록과 연결이 끊김)
+-- bones: 이 환자에게서 나오는 뼈소리 종류 (Config.BoneKinds). 완벽한 교정 때 이 중 하나가 나고 도감에 수집됨
+--        나중에 키캡 환자, 왁뿌볼 환자 등도 여기 한 칸 추가 + 새 소리 종류를 BoneKinds 에 추가하면 됨
 -- fix:   교정 방식. 지금은 "hold"(꾹 눌렀다 떼기) 하나뿐.
 --        나중에 부위/환자마다 다른 방식을 src/client/fix/ 에 추가하면 됨
 ----------------------------------------------------------------
@@ -52,6 +55,8 @@ end
 
 Config.Patients = {
 	{
+		id = "hiker",
+		bones = { "udu", "kkudeuk", "ppudeuk" },
 		who = "등산 다녀온 아저씨",
 		ko = "다리가 아파요… 무릎이 시큰거려요.",
 		en = "My leg hurts.",
@@ -65,6 +70,8 @@ Config.Patients = {
 		fix = "hold",
 	},
 	{
+		id = "office",
+		bones = { "udeudeuk", "ugeujeok", "udeuk" },
 		who = "야근하는 직장인",
 		ko = "어깨가 안 올라가요…",
 		en = "My shoulder is stuck.",
@@ -83,6 +90,8 @@ Config.Patients = {
 		fix = "hold",
 	},
 	{
+		id = "student",
+		bones = { "ttak", "udeuk", "udu" },
 		who = "거북목 대학생",
 		ko = "목이 뻣뻣해서 고개를 못 돌려요.",
 		en = "My neck is stiff.",
@@ -96,6 +105,8 @@ Config.Patients = {
 		fix = "hold",
 	},
 	{
+		id = "mover",
+		bones = { "ppudeuk", "kkudeuk", "ugeujeok" },
 		who = "이사 도운 아주머니",
 		ko = "허리가 끊어질 것 같아요.",
 		en = "My lower back is killing me.",
@@ -109,6 +120,8 @@ Config.Patients = {
 		fix = "hold",
 	},
 	{
+		id = "soccer",
+		bones = { "ttuk", "ttak", "udeudeuk" },
 		who = "축구하다 삐끗한 청년",
 		ko = "발목이 시큰거려요.",
 		en = "My ankle hurts.",
@@ -142,6 +155,75 @@ Config.Sounds = {
 	creak = "rbxassetid://72195084473760",
 	ambient = "rbxassetid://99961399508804",
 }
+
+----------------------------------------------------------------
+-- 뼈소리 라이브러리 (tools/render_bones.js 로 합성 → assets/bones/*.wav)
+-- 종류마다 변형 3개. 환자를 치료하면서 나온 소리를 도감에 수집함
+----------------------------------------------------------------
+Config.BoneKinds = {
+	{ kind = "ttuk", name = "뚝" },
+	{ kind = "ttak", name = "딱" },
+	{ kind = "udu", name = "우두둑" },
+	{ kind = "udeuk", name = "우드득" },
+	{ kind = "udeudeuk", name = "우드드덕" },
+	{ kind = "ugeujeok", name = "우그적" },
+	{ kind = "ppudeuk", name = "뿌드득" },
+	{ kind = "kkudeuk", name = "꾸드득" },
+}
+Config.BoneKindName = {}
+for _, k in ipairs(Config.BoneKinds) do
+	Config.BoneKindName[k.kind] = k.name
+end
+
+Config.BoneSounds = {
+	{ key = "ttuk1", kind = "ttuk", id = "rbxassetid://113803759300198" },
+	{ key = "ttuk2", kind = "ttuk", id = "rbxassetid://122230333925604" },
+	{ key = "ttuk3", kind = "ttuk", id = "rbxassetid://100377263714229" },
+	{ key = "ttak1", kind = "ttak", id = "rbxassetid://124804302007799" },
+	{ key = "ttak2", kind = "ttak", id = "rbxassetid://114563388205343" },
+	{ key = "ttak3", kind = "ttak", id = "rbxassetid://113576685605233" },
+	{ key = "udu1", kind = "udu", id = "rbxassetid://130208824770529" },
+	{ key = "udu2", kind = "udu", id = "rbxassetid://84791163685685" },
+	{ key = "udu3", kind = "udu", id = "rbxassetid://101675249198171" },
+	{ key = "udeuk1", kind = "udeuk", id = "rbxassetid://76250564281112" },
+	{ key = "udeuk2", kind = "udeuk", id = "rbxassetid://138403929968635" },
+	{ key = "udeuk3", kind = "udeuk", id = "rbxassetid://126381277338614" },
+	{ key = "udeudeuk1", kind = "udeudeuk", id = "rbxassetid://79758184666456" },
+	{ key = "udeudeuk2", kind = "udeudeuk", id = "rbxassetid://74534172305094" },
+	{ key = "udeudeuk3", kind = "udeudeuk", id = "rbxassetid://89956158169688" },
+	{ key = "ugeujeok1", kind = "ugeujeok", id = "rbxassetid://84679023037411" },
+	{ key = "ugeujeok2", kind = "ugeujeok", id = "rbxassetid://118350784753586" },
+	{ key = "ugeujeok3", kind = "ugeujeok", id = "rbxassetid://119854425648820" },
+	{ key = "ppudeuk1", kind = "ppudeuk", id = "rbxassetid://103778480761249" },
+	{ key = "ppudeuk2", kind = "ppudeuk", id = "rbxassetid://85234098610543" },
+	{ key = "ppudeuk3", kind = "ppudeuk", id = "rbxassetid://126226824427247" },
+	{ key = "kkudeuk1", kind = "kkudeuk", id = "rbxassetid://137398553968991" },
+	{ key = "kkudeuk2", kind = "kkudeuk", id = "rbxassetid://83549904238068" },
+	{ key = "kkudeuk3", kind = "kkudeuk", id = "rbxassetid://140254018459529" },
+}
+Config.BoneSoundByKey = {}
+for _, s in ipairs(Config.BoneSounds) do
+	Config.BoneSoundByKey[s.key] = s
+end
+
+-- 이 환자에게서 나올 수 있는 뼈소리 목록 (patient.bones 의 종류들)
+function Config.soundsForPatient(p)
+	local list = {}
+	for _, s in ipairs(Config.BoneSounds) do
+		for _, kind in ipairs(p.bones) do
+			if s.kind == kind then
+				table.insert(list, s)
+			end
+		end
+	end
+	return list
+end
+
+Config.PatientById = {}
+for i, p in ipairs(Config.Patients) do
+	p.index = i
+	Config.PatientById[p.id] = p
+end
 
 ----------------------------------------------------------------
 -- 맵 배치 (서버 MapBuilder와 클라이언트가 같이 씀)

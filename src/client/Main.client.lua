@@ -18,6 +18,7 @@ local CamCtl = require(script.Parent:WaitForChild("CamCtl"))
 local PatientCtl = require(script.Parent:WaitForChild("PatientCtl"))
 local Search = require(script.Parent:WaitForChild("Search"))
 local Sfx = require(script.Parent:WaitForChild("Sfx"))
+local Collection = require(script.Parent:WaitForChild("Collection"))
 
 -- 교정 방식들 (Config.Patients[n].fix 이름 → 모듈)
 local FixMethods = {
@@ -91,6 +92,7 @@ local function enterClinic()
 	Hud.hideFixButton()
 	Hud.setStatus(nil)
 	Hud.setChip("CLINIC · 한의원")
+	Collection.setEnabled(true)
 	Hud.setQueue("대기 환자 " .. (N - cur + 1) .. "명")
 	Hud.setHint("진료 침대 옆에서 [E]를 눌러 맨 앞 환자를 부르세요")
 	if bedPrompt then
@@ -122,11 +124,12 @@ local function startExam()
 		return
 	end
 	state = "exam"
+	Collection.setEnabled(false)
 	if bedPrompt then
 		bedPrompt.Enabled = false
 	end
 	setControls(false)
-	stats = { perfect = 0, soft = 0, hurt = 0, wrong = 0 }
+	stats = { perfect = 0, soft = 0, hurt = 0, wrong = 0, collected = {} }
 
 	Hud.fade(1, 0.35)
 	-- 준비 중 오류가 나도 화면이 검게 멈추지 않도록 보호
@@ -248,6 +251,7 @@ end
 -- 결과 / 하루 끝
 ----------------------------------------------------------------
 local function showEnd()
+	Collection.setEnabled(true)
 	state = "end"
 	Hud.setChip(nil)
 	Hud.setQueue(nil)
@@ -287,8 +291,33 @@ showResult = function(patient)
 	total.hurt = total.hurt + stats.hurt
 	Hud.showBubble(nil, data.done, nil)
 	Hud.setHint(nil)
+	task.wait(1.2)
+	Hud.hideBubble()
+
+	-- 환자가 미니어처가 되어 도감(책)으로 빨려 들어감
+	local keys = {}
+	local names = {}
+	for _, s in ipairs(Config.BoneSounds) do
+		if stats.collected[s.key] then
+			table.insert(keys, s.key)
+			table.insert(names, Config.BoneKindName[s.kind] .. " " .. string.sub(s.key, -1))
+		end
+	end
+	Collection.setEnabled(true)
+	pcall(function()
+		Collection.suckIn(patient, Hud)
+	end)
+	local fresh = Collection.add(data.id, keys)
+	task.wait(0.5)
+
+	local got
+	if #names > 0 then
+		got = "\n수집한 뼈소리: " .. table.concat(names, " · ") .. (fresh > 0 and ("  (새 소리 " .. fresh .. "개!)") or "")
+	else
+		got = "\n완벽한 교정을 하면 이 환자의 뼈소리를 모을 수 있어요"
+	end
 	Hud.card({
-		kick = "치료 완료",
+		kick = "치료 완료 · 도감 등록!",
 		text = "“" .. data.done .. "”",
 		stat = "완벽한 교정 "
 			.. stats.perfect
@@ -296,7 +325,8 @@ showResult = function(patient)
 			.. stats.soft
 			.. "회 · 실수 "
 			.. (stats.hurt + stats.wrong)
-			.. "회",
+			.. "회"
+			.. got,
 		button = cur >= N and "오늘의 결과 보기" or "다음 환자 부르기",
 		onClick = function()
 			Hud.fade(1, 0.35)
@@ -319,6 +349,7 @@ end
 -- 시작
 ----------------------------------------------------------------
 Hud.init(playerGui)
+Collection.init(Hud.gui())
 
 -- 소리 미리 불러오기 (실패하면 이유를 화면에 표시)
 local soundError = nil

@@ -7,6 +7,7 @@ local DataStoreService = game:GetService("DataStoreService")
 -- 맵이 만들어지기 전에 캐릭터가 떨어지지 않도록 직접 스폰
 Players.CharacterAutoLoads = false
 
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 local MapBuilder = require(script.Parent:WaitForChild("MapBuilder"))
 local PatientFactory = require(script.Parent:WaitForChild("PatientFactory"))
 
@@ -15,6 +16,13 @@ remotes.Name = "Remotes"
 local dayFinished = Instance.new("RemoteEvent")
 dayFinished.Name = "DayFinished"
 dayFinished.Parent = remotes
+-- 뼈소리 도감
+local getCollection = Instance.new("RemoteFunction")
+getCollection.Name = "GetCollection"
+getCollection.Parent = remotes
+local collect = Instance.new("RemoteEvent")
+collect.Name = "Collect"
+collect.Parent = remotes
 remotes.Parent = ReplicatedStorage
 
 MapBuilder.build()
@@ -29,7 +37,7 @@ pcall(function()
 end)
 
 local function load(player)
-	local data = { cured = 0, bestStars = 0 }
+	local data = { cured = 0, bestStars = 0, collection = {} }
 	if store then
 		local ok, saved = pcall(function()
 			return store:GetAsync("p_" .. player.UserId)
@@ -37,6 +45,19 @@ local function load(player)
 		if ok and type(saved) == "table" then
 			data.cured = tonumber(saved.cured) or 0
 			data.bestStars = tonumber(saved.bestStars) or 0
+			-- 도감: { [환자 id] = { [소리 key] = true } }
+			if type(saved.collection) == "table" then
+				for pid, sounds in pairs(saved.collection) do
+					if Config.PatientById[pid] and type(sounds) == "table" then
+						data.collection[pid] = {}
+						for key, v in pairs(sounds) do
+							if v == true and Config.BoneSoundByKey[key] then
+								data.collection[pid][key] = true
+							end
+						end
+					end
+				end
+			end
 		end
 	end
 	return data
@@ -123,4 +144,44 @@ dayFinished.OnServerEvent:Connect(function(player, stars, curedCount)
 		ls["최고별"].Value = data.bestStars
 	end
 	save(player, data)
+end)
+
+----------------------------------------------------------------
+-- 뼈소리 도감
+----------------------------------------------------------------
+getCollection.OnServerInvoke = function(player)
+	local data = playerData[player]
+	-- 기록을 불러오는 중일 수 있으니 잠깐 기다림
+	local waited = 0
+	while not data and waited < 10 do
+		waited = waited + task.wait(0.2)
+		data = playerData[player]
+	end
+	return data and data.collection or {}
+end
+
+local lastSave = {}
+collect.OnServerEvent:Connect(function(player, patientId, keys)
+	local data = playerData[player]
+	local patient = type(patientId) == "string" and Config.PatientById[patientId]
+	if not data or not patient or type(keys) ~= "table" or #keys > 20 then
+		return
+	end
+	-- 그 환자에게서 나올 수 있는 소리만 인정
+	local allowed = {}
+	for _, s in ipairs(Config.soundsForPatient(patient)) do
+		allowed[s.key] = true
+	end
+	data.collection[patientId] = data.collection[patientId] or {}
+	for _, key in ipairs(keys) do
+		if type(key) == "string" and allowed[key] then
+			data.collection[patientId][key] = true
+		end
+	end
+	-- 너무 자주 저장하지 않게 (나갈 때도 저장됨)
+	local now = os.clock()
+	if not lastSave[player] or now - lastSave[player] > 10 then
+		lastSave[player] = now
+		task.spawn(save, player, data)
+	end
 end)

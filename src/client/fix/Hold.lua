@@ -193,17 +193,24 @@ function Hold.run(ctx)
 		elseif t < Config.WIN0 then
 			patient:setTheta(math.max(0, patient.theta - Config.SOFT_FIX))
 			stats.soft = stats.soft + 1
-			Sfx.play("pop", 0.8, 0.95 + math.random() * 0.1)
+			-- 약한 교정: 가벼운 뚝/딱
+			local light = Config.BoneSounds[math.random(1, 6)]
+			Sfx.play(light.id, 0.55, 1.05 + math.random() * 0.1)
 			cam.shake(0.45)
-			hud.popText(Util.pick({ "톡", "탁", "똑" }), textPos(), Color3.fromRGB(255, 224, 138), 32)
+			hud.popText(Config.BoneKindName[light.kind], textPos(), Color3.fromRGB(255, 224, 138), 32)
 			burst(patient:painPosition(), Color3.fromRGB(255, 224, 138), 8)
 		elseif t <= Config.WIN1 then
 			patient:setTheta(math.max(0, patient.theta - Config.PERFECT_FIX))
 			stats.perfect = stats.perfect + 1
-			Sfx.crack(1)
+			-- 완벽: 이 환자만의 역동적인 뼈소리 (도감에 수집됨)
+			local pool = Config.soundsForPatient(patient.data)
+			local bone = pool[math.random(1, #pool)]
+			Sfx.play(bone.id, 1, 0.97 + math.random() * 0.06)
+			stats.collected = stats.collected or {}
+			stats.collected[bone.key] = true
 			cam.shake(1.1)
 			hud.flash(0.55)
-			hud.popText(Util.pick({ "뚜둑!", "우드득!", "크드득!", "뚝!" }), textPos(), Color3.new(1, 1, 1), 48)
+			hud.popText(Config.BoneKindName[bone.kind] .. "!", textPos(), Color3.new(1, 1, 1), 48)
 			burst(patient:painPosition(), Color3.fromRGB(255, 243, 196), 26)
 		else
 			hurt()

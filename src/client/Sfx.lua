@@ -13,6 +13,10 @@ group.Volume = 1
 group.Parent = SoundService
 
 local function idFor(name)
+	-- "rbxassetid://..." 를 직접 넘겨도 됨 (뼈소리 라이브러리)
+	if string.sub(name, 1, 13) == "rbxassetid://" then
+		return name
+	end
 	local v = Config.Sounds[name]
 	if type(v) == "table" then
 		return v[math.random(1, #v)]
@@ -61,7 +65,14 @@ function Sfx.preload(onDone)
 	local ContentProvider = game:GetService("ContentProvider")
 	local sounds = {}
 	local names = {}
+	local all = {}
 	for name, v in pairs(Config.Sounds) do
+		all[name] = v
+	end
+	for _, b in ipairs(Config.BoneSounds) do
+		all["bone " .. b.key] = b.id
+	end
+	for name, v in pairs(all) do
 		local ids = type(v) == "table" and v or { v }
 		for _, id in ipairs(ids) do
 			local snd = Instance.new("Sound")

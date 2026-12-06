@@ -1,5 +1,5 @@
 <roblox version="4">
-<Item class="Workspace" referent="RBX00000016"><Properties><string name="Name">Workspace</string></Properties></Item>
+<Item class="Workspace" referent="RBX00000017"><Properties><string name="Name">Workspace</string></Properties></Item>
 <Item class="ReplicatedStorage" referent="RBX00000003"><Properties><string name="Name">ReplicatedStorage</string></Properties><Item class="Folder" referent="RBX00000002"><Properties><string name="Name">Shared</string></Properties><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">Config</string><ProtectedString name="Source"><![CDATA[-- 게임 전체에서 쓰는 수치와 데이터 (서버/클라이언트 공용)
 -- 조작 수치는 웹 프로토타입(docs/prototype/index.html)에서 그대로 가져옴
 
@@ -45,6 +45,9 @@ end
 -- 환자 5명
 -- joint: 아픈 곳 위치(Attachment)와 틀어지는 관절(Motor6D)
 --        침대에 누우면 몸 왼쪽이 카메라를 향하므로 Left 관절을 씀
+-- id:    도감 저장용 고유 이름 (바꾸면 저장된 수집 기록과 연결이 끊김)
+-- bones: 이 환자에게서 나오는 뼈소리 종류 (Config.BoneKinds). 완벽한 교정 때 이 중 하나가 나고 도감에 수집됨
+--        나중에 키캡 환자, 왁뿌볼 환자 등도 여기 한 칸 추가 + 새 소리 종류를 BoneKinds 에 추가하면 됨
 -- fix:   교정 방식. 지금은 "hold"(꾹 눌렀다 떼기) 하나뿐.
 --        나중에 부위/환자마다 다른 방식을 src/client/fix/ 에 추가하면 됨
 ----------------------------------------------------------------
@@ -54,6 +57,8 @@ end
 
 Config.Patients = {
 	{
+		id = "hiker",
+		bones = { "udu", "kkudeuk", "ppudeuk" },
 		who = "등산 다녀온 아저씨",
 		ko = "다리가 아파요… 무릎이 시큰거려요.",
 		en = "My leg hurts.",
@@ -67,6 +72,8 @@ Config.Patients = {
 		fix = "hold",
 	},
 	{
+		id = "office",
+		bones = { "udeudeuk", "ugeujeok", "udeuk" },
 		who = "야근하는 직장인",
 		ko = "어깨가 안 올라가요…",
 		en = "My shoulder is stuck.",
@@ -85,6 +92,8 @@ Config.Patients = {
 		fix = "hold",
 	},
 	{
+		id = "student",
+		bones = { "ttak", "udeuk", "udu" },
 		who = "거북목 대학생",
 		ko = "목이 뻣뻣해서 고개를 못 돌려요.",
 		en = "My neck is stiff.",
@@ -98,6 +107,8 @@ Config.Patients = {
 		fix = "hold",
 	},
 	{
+		id = "mover",
+		bones = { "ppudeuk", "kkudeuk", "ugeujeok" },
 		who = "이사 도운 아주머니",
 		ko = "허리가 끊어질 것 같아요.",
 		en = "My lower back is killing me.",
@@ -111,6 +122,8 @@ Config.Patients = {
 		fix = "hold",
 	},
 	{
+		id = "soccer",
+		bones = { "ttuk", "ttak", "udeudeuk" },
 		who = "축구하다 삐끗한 청년",
 		ko = "발목이 시큰거려요.",
 		en = "My ankle hurts.",
@@ -144,6 +157,75 @@ Config.Sounds = {
 	creak = "rbxassetid://72195084473760",
 	ambient = "rbxassetid://99961399508804",
 }
+
+----------------------------------------------------------------
+-- 뼈소리 라이브러리 (tools/render_bones.js 로 합성 → assets/bones/*.wav)
+-- 종류마다 변형 3개. 환자를 치료하면서 나온 소리를 도감에 수집함
+----------------------------------------------------------------
+Config.BoneKinds = {
+	{ kind = "ttuk", name = "뚝" },
+	{ kind = "ttak", name = "딱" },
+	{ kind = "udu", name = "우두둑" },
+	{ kind = "udeuk", name = "우드득" },
+	{ kind = "udeudeuk", name = "우드드덕" },
+	{ kind = "ugeujeok", name = "우그적" },
+	{ kind = "ppudeuk", name = "뿌드득" },
+	{ kind = "kkudeuk", name = "꾸드득" },
+}
+Config.BoneKindName = {}
+for _, k in ipairs(Config.BoneKinds) do
+	Config.BoneKindName[k.kind] = k.name
+end
+
+Config.BoneSounds = {
+	{ key = "ttuk1", kind = "ttuk", id = "rbxassetid://113803759300198" },
+	{ key = "ttuk2", kind = "ttuk", id = "rbxassetid://122230333925604" },
+	{ key = "ttuk3", kind = "ttuk", id = "rbxassetid://100377263714229" },
+	{ key = "ttak1", kind = "ttak", id = "rbxassetid://124804302007799" },
+	{ key = "ttak2", kind = "ttak", id = "rbxassetid://114563388205343" },
+	{ key = "ttak3", kind = "ttak", id = "rbxassetid://113576685605233" },
+	{ key = "udu1", kind = "udu", id = "rbxassetid://130208824770529" },
+	{ key = "udu2", kind = "udu", id = "rbxassetid://84791163685685" },
+	{ key = "udu3", kind = "udu", id = "rbxassetid://101675249198171" },
+	{ key = "udeuk1", kind = "udeuk", id = "rbxassetid://76250564281112" },
+	{ key = "udeuk2", kind = "udeuk", id = "rbxassetid://138403929968635" },
+	{ key = "udeuk3", kind = "udeuk", id = "rbxassetid://126381277338614" },
+	{ key = "udeudeuk1", kind = "udeudeuk", id = "rbxassetid://79758184666456" },
+	{ key = "udeudeuk2", kind = "udeudeuk", id = "rbxassetid://74534172305094" },
+	{ key = "udeudeuk3", kind = "udeudeuk", id = "rbxassetid://89956158169688" },
+	{ key = "ugeujeok1", kind = "ugeujeok", id = "rbxassetid://84679023037411" },
+	{ key = "ugeujeok2", kind = "ugeujeok", id = "rbxassetid://118350784753586" },
+	{ key = "ugeujeok3", kind = "ugeujeok", id = "rbxassetid://119854425648820" },
+	{ key = "ppudeuk1", kind = "ppudeuk", id = "rbxassetid://103778480761249" },
+	{ key = "ppudeuk2", kind = "ppudeuk", id = "rbxassetid://85234098610543" },
+	{ key = "ppudeuk3", kind = "ppudeuk", id = "rbxassetid://126226824427247" },
+	{ key = "kkudeuk1", kind = "kkudeuk", id = "rbxassetid://137398553968991" },
+	{ key = "kkudeuk2", kind = "kkudeuk", id = "rbxassetid://83549904238068" },
+	{ key = "kkudeuk3", kind = "kkudeuk", id = "rbxassetid://140254018459529" },
+}
+Config.BoneSoundByKey = {}
+for _, s in ipairs(Config.BoneSounds) do
+	Config.BoneSoundByKey[s.key] = s
+end
+
+-- 이 환자에게서 나올 수 있는 뼈소리 목록 (patient.bones 의 종류들)
+function Config.soundsForPatient(p)
+	local list = {}
+	for _, s in ipairs(Config.BoneSounds) do
+		for _, kind in ipairs(p.bones) do
+			if s.kind == kind then
+				table.insert(list, s)
+			end
+		end
+	end
+	return list
+end
+
+Config.PatientById = {}
+for i, p in ipairs(Config.Patients) do
+	p.index = i
+	Config.PatientById[p.id] = p
+end
 
 ----------------------------------------------------------------
 -- 맵 배치 (서버 MapBuilder와 클라이언트가 같이 씀)
@@ -186,6 +268,7 @@ local DataStoreService = game:GetService("DataStoreService")
 -- 맵이 만들어지기 전에 캐릭터가 떨어지지 않도록 직접 스폰
 Players.CharacterAutoLoads = false
 
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 local MapBuilder = require(script.Parent:WaitForChild("MapBuilder"))
 local PatientFactory = require(script.Parent:WaitForChild("PatientFactory"))
 
@@ -194,6 +277,13 @@ remotes.Name = "Remotes"
 local dayFinished = Instance.new("RemoteEvent")
 dayFinished.Name = "DayFinished"
 dayFinished.Parent = remotes
+-- 뼈소리 도감
+local getCollection = Instance.new("RemoteFunction")
+getCollection.Name = "GetCollection"
+getCollection.Parent = remotes
+local collect = Instance.new("RemoteEvent")
+collect.Name = "Collect"
+collect.Parent = remotes
 remotes.Parent = ReplicatedStorage
 
 MapBuilder.build()
@@ -208,7 +298,7 @@ pcall(function()
 end)
 
 local function load(player)
-	local data = { cured = 0, bestStars = 0 }
+	local data = { cured = 0, bestStars = 0, collection = {} }
 	if store then
 		local ok, saved = pcall(function()
 			return store:GetAsync("p_" .. player.UserId)
@@ -216,6 +306,19 @@ local function load(player)
 		if ok and type(saved) == "table" then
 			data.cured = tonumber(saved.cured) or 0
 			data.bestStars = tonumber(saved.bestStars) or 0
+			-- 도감: { [환자 id] = { [소리 key] = true } }
+			if type(saved.collection) == "table" then
+				for pid, sounds in pairs(saved.collection) do
+					if Config.PatientById[pid] and type(sounds) == "table" then
+						data.collection[pid] = {}
+						for key, v in pairs(sounds) do
+							if v == true and Config.BoneSoundByKey[key] then
+								data.collection[pid][key] = true
+							end
+						end
+					end
+				end
+			end
 		end
 	end
 	return data
@@ -302,6 +405,46 @@ dayFinished.OnServerEvent:Connect(function(player, stars, curedCount)
 		ls["최고별"].Value = data.bestStars
 	end
 	save(player, data)
+end)
+
+----------------------------------------------------------------
+-- 뼈소리 도감
+----------------------------------------------------------------
+getCollection.OnServerInvoke = function(player)
+	local data = playerData[player]
+	-- 기록을 불러오는 중일 수 있으니 잠깐 기다림
+	local waited = 0
+	while not data and waited < 10 do
+		waited = waited + task.wait(0.2)
+		data = playerData[player]
+	end
+	return data and data.collection or {}
+end
+
+local lastSave = {}
+collect.OnServerEvent:Connect(function(player, patientId, keys)
+	local data = playerData[player]
+	local patient = type(patientId) == "string" and Config.PatientById[patientId]
+	if not data or not patient or type(keys) ~= "table" or #keys > 20 then
+		return
+	end
+	-- 그 환자에게서 나올 수 있는 소리만 인정
+	local allowed = {}
+	for _, s in ipairs(Config.soundsForPatient(patient)) do
+		allowed[s.key] = true
+	end
+	data.collection[patientId] = data.collection[patientId] or {}
+	for _, key in ipairs(keys) do
+		if type(key) == "string" and allowed[key] then
+			data.collection[patientId][key] = true
+		end
+	end
+	-- 너무 자주 저장하지 않게 (나갈 때도 저장됨)
+	local now = os.clock()
+	if not lastSave[player] or now - lastSave[player] > 10 then
+		lastSave[player] = now
+		task.spawn(save, player, data)
+	end
 end)
 ]]></ProtectedString></Properties></Item>
 <Item class="ModuleScript" referent="RBX00000005"><Properties><string name="Name">MapBuilder</string><ProtectedString name="Source"><![CDATA[-- 한의원 맵을 코드로 만든다. (스튜디오에서 직접 꾸미고 싶으면
@@ -882,7 +1025,7 @@ return PatientFactory
 ]]></ProtectedString></Properties></Item>
 </Item>
 </Item>
-<Item class="StarterPlayer" referent="RBX00000015"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX00000014"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX00000013"><Properties><string name="Name">Client</string></Properties><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">CamCtl</string><ProtectedString name="Source"><![CDATA[-- 진찰/교정 때 쓰는 고정 카메라 + 흔들림
+<Item class="StarterPlayer" referent="RBX00000016"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX00000015"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX00000014"><Properties><string name="Name">Client</string></Properties><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">CamCtl</string><ProtectedString name="Source"><![CDATA[-- 진찰/교정 때 쓰는 고정 카메라 + 흔들림
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -984,7 +1127,584 @@ end
 
 return CamCtl
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX0000000A"><Properties><string name="Name">Hud</string><ProtectedString name="Source"><![CDATA[-- 화면 UI (상단 칩/대기열, 하단 힌트, 환자 말풍선, 카드, 효과)
+<Item class="ModuleScript" referent="RBX0000000A"><Properties><string name="Name">Collection</string><ProtectedString name="Source"><![CDATA[-- 뼈소리 도감 (왼쪽 아래 책)
+-- 치료가 끝난 환자는 미니어처가 되어 책으로 빨려 들어가고,
+-- 책을 열면 모은 환자와 그 환자에게서 나온 뼈소리를 눌러서 들을 수 있음
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local Util = require(script.Parent:WaitForChild("Util"))
+local Sfx = require(script.Parent:WaitForChild("Sfx"))
+local new = Util.new
+
+local Collection = {}
+
+local FONT = Enum.Font.GothamBold
+local COVER = Color3.fromRGB(120, 72, 44)
+local COVER_DARK = Color3.fromRGB(78, 44, 26)
+local GOLD = Color3.fromRGB(240, 200, 110)
+local PAPER = Color3.fromRGB(250, 243, 226)
+
+local gui, bookButton, countLabel, panel, grid, titleLabel
+local enabled = false
+local data = {} -- [patientId] = { [soundKey] = true }
+local spinConn = nil
+local spinModels = {}
+
+local function remotes()
+	return ReplicatedStorage:FindFirstChild("Remotes")
+end
+
+----------------------------------------------------------------
+-- 데이터
+----------------------------------------------------------------
+local function collectedPatients()
+	local n = 0
+	for _, p in ipairs(Config.Patients) do
+		if data[p.id] then
+			n = n + 1
+		end
+	end
+	return n
+end
+
+local function updateCount()
+	if countLabel then
+		countLabel.Text = collectedPatients() .. "/" .. #Config.Patients
+	end
+end
+
+function Collection.load()
+	local r = remotes()
+	local fn = r and r:FindFirstChild("GetCollection")
+	if not fn then
+		return
+	end
+	local ok, saved = pcall(function()
+		return fn:InvokeServer()
+	end)
+	if ok and type(saved) == "table" then
+		for pid, sounds in pairs(saved) do
+			if Config.PatientById[pid] and type(sounds) == "table" then
+				data[pid] = data[pid] or {}
+				for key, v in pairs(sounds) do
+					if v and Config.BoneSoundByKey[key] then
+						data[pid][key] = true
+					end
+				end
+			end
+		end
+	end
+	updateCount()
+end
+
+-- 환자와 그 환자에게서 나온 뼈소리를 도감에 추가. 새로 얻은 소리 개수를 돌려줌
+function Collection.add(patientId, keys)
+	data[patientId] = data[patientId] or {}
+	local list = {}
+	local fresh = 0
+	for _, key in ipairs(keys) do
+		if not data[patientId][key] then
+			fresh = fresh + 1
+		end
+		data[patientId][key] = true
+		table.insert(list, key)
+	end
+	updateCount()
+	local r = remotes()
+	if r and r:FindFirstChild("Collect") then
+		r.Collect:FireServer(patientId, list)
+	end
+	return fresh
+end
+
+----------------------------------------------------------------
+-- 책 버튼
+----------------------------------------------------------------
+function Collection.bookScreenPos()
+	local p = bookButton.AbsolutePosition + bookButton.AbsoluteSize / 2
+	return Vector2.new(p.X, p.Y)
+end
+
+function Collection.bounce()
+	local s = bookButton:FindFirstChildOfClass("UIScale")
+	s.Scale = 1.35
+	Util.tween(s, 0.4, { Scale = 1 }, Enum.EasingStyle.Elastic)
+end
+
+function Collection.setEnabled(on)
+	enabled = on
+	bookButton.Visible = on
+	if not on then
+		Collection.close()
+	end
+end
+
+local function makeBook()
+	-- 모바일은 왼쪽 아래에 이동 조이스틱이 있어서 조금 위로
+	local touch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+	bookButton = new("TextButton", {
+		Name = "Book",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = touch and UDim2.new(0, 24, 1, -230) or UDim2.new(0, 24, 1, -24),
+		Size = UDim2.fromOffset(74, 90),
+		BackgroundColor3 = COVER,
+		Text = "",
+		AutoButtonColor = true,
+		Visible = false,
+		ZIndex = 8,
+		Parent = gui,
+	}, {
+		Util.corner(8),
+		Util.stroke(COVER_DARK, 3),
+		new("UIScale", { Scale = 1 }),
+	})
+	-- 책등
+	new("Frame", {
+		Size = UDim2.new(0, 12, 1, 0),
+		BackgroundColor3 = COVER_DARK,
+		BorderSizePixel = 0,
+		ZIndex = 9,
+		Parent = bookButton,
+	}, { Util.corner(6) })
+	new("TextLabel", {
+		Position = UDim2.new(0, 14, 0, 10),
+		Size = UDim2.new(1, -18, 0, 28),
+		BackgroundTransparency = 1,
+		Text = "🦴",
+		TextSize = 26,
+		ZIndex = 9,
+		Parent = bookButton,
+	})
+	new("TextLabel", {
+		Position = UDim2.new(0, 14, 0, 40),
+		Size = UDim2.new(1, -18, 0, 28),
+		BackgroundTransparency = 1,
+		Text = "뼈소리\n도감",
+		Font = FONT,
+		TextSize = 12,
+		TextColor3 = GOLD,
+		ZIndex = 9,
+		Parent = bookButton,
+	})
+	countLabel = new("TextLabel", {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, 8, 0, -8),
+		Size = UDim2.fromOffset(38, 22),
+		BackgroundColor3 = Color3.fromRGB(220, 60, 50),
+		Text = "0/5",
+		Font = FONT,
+		TextSize = 12,
+		TextColor3 = Color3.new(1, 1, 1),
+		ZIndex = 10,
+		Parent = bookButton,
+	}, { Util.corner(11) })
+	new("TextLabel", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 1, 2),
+		Size = UDim2.fromOffset(90, 16),
+		BackgroundTransparency = 1,
+		Text = touch and "" or "[B]",
+		Font = FONT,
+		TextSize = 12,
+		TextColor3 = Color3.fromRGB(230, 230, 230),
+		TextStrokeTransparency = 0.4,
+		ZIndex = 9,
+		Parent = bookButton,
+	})
+	bookButton.Activated:Connect(function()
+		Collection.toggle()
+	end)
+end
+
+----------------------------------------------------------------
+-- 미니어처 환자 (ViewportFrame)
+----------------------------------------------------------------
+local function miniPatient(parent, patient, collected)
+	local vf = new("ViewportFrame", {
+		Size = UDim2.new(1, 0, 0, 104),
+		BackgroundColor3 = collected and Color3.fromRGB(226, 236, 230) or Color3.fromRGB(70, 66, 62),
+		Ambient = Color3.fromRGB(170, 170, 170),
+		LightColor = Color3.fromRGB(255, 245, 230),
+		LightDirection = Vector3.new(-1, -1, 1),
+		ImageColor3 = collected and Color3.new(1, 1, 1) or Color3.new(0, 0, 0),
+		ZIndex = 23,
+		Parent = parent,
+	}, { Util.corner(10) })
+	local templates = ReplicatedStorage:FindFirstChild("PatientTemplates")
+	local template = templates and templates:FindFirstChild("Patient" .. patient.index)
+	if template then
+		local model = template:Clone()
+		local root = model:FindFirstChild("HumanoidRootPart")
+		if root then
+			root.Anchored = true
+		end
+		local hum = model:FindFirstChildOfClass("Humanoid")
+		if hum then
+			hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		end
+		model:PivotTo(CFrame.new())
+		model.Parent = vf
+		local cam = Instance.new("Camera")
+		cam.FieldOfView = 30
+		-- 모델 앞(-Z)에서 살짝 비스듬히
+		cam.CFrame = CFrame.lookAt(Vector3.new(2.2, 0.6, -10.5), Vector3.new(0, -0.3, 0))
+		cam.Parent = vf
+		vf.CurrentCamera = cam
+		if collected then
+			table.insert(spinModels, { model = model, phase = math.random() * 6 })
+		end
+		return vf, model
+	end
+	return vf, nil
+end
+
+-- 미니어처 콩 튀기 (소리 들을 때)
+local function hop(model)
+	if not model then
+		return
+	end
+	task.spawn(function()
+		for i = 1, 8 do
+			local y = math.sin(i / 8 * math.pi) * 0.6
+			for _, m in ipairs(spinModels) do
+				if m.model == model then
+					m.hop = y
+				end
+			end
+			task.wait(0.025)
+		end
+		for _, m in ipairs(spinModels) do
+			if m.model == model then
+				m.hop = 0
+			end
+		end
+	end)
+end
+
+----------------------------------------------------------------
+-- 도감 패널
+----------------------------------------------------------------
+local function card(patient)
+	local got = data[patient.id]
+	local all = Config.soundsForPatient(patient)
+	local f = new("Frame", {
+		BackgroundColor3 = Color3.fromRGB(255, 252, 244),
+		ZIndex = 22,
+	}, {
+		Util.corner(12),
+		Util.stroke(got and Color3.fromRGB(190, 150, 90) or Color3.fromRGB(180, 170, 160), 2),
+		new("UIPadding", {
+			PaddingLeft = UDim.new(0, 8),
+			PaddingRight = UDim.new(0, 8),
+			PaddingTop = UDim.new(0, 8),
+			PaddingBottom = UDim.new(0, 8),
+		}),
+	})
+	local _, model = miniPatient(f, patient, got ~= nil)
+	local count = 0
+	if got then
+		for _ in pairs(got) do
+			count = count + 1
+		end
+	end
+	new("TextLabel", {
+		Position = UDim2.new(0, 0, 0, 108),
+		Size = UDim2.new(1, 0, 0, 18),
+		BackgroundTransparency = 1,
+		Text = got and patient.who or "???",
+		Font = FONT,
+		TextSize = 13,
+		TextScaled = false,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextColor3 = Color3.fromRGB(60, 40, 30),
+		ZIndex = 23,
+		Parent = f,
+	})
+	new("TextLabel", {
+		Position = UDim2.new(0, 0, 0, 126),
+		Size = UDim2.new(1, 0, 0, 14),
+		BackgroundTransparency = 1,
+		Text = got and ("뼈소리 " .. count .. "/" .. #all) or ("뼈소리 0/" .. #all),
+		Font = Enum.Font.Gotham,
+		TextSize = 11,
+		TextColor3 = Color3.fromRGB(140, 120, 100),
+		ZIndex = 23,
+		Parent = f,
+	})
+	-- 소리 칩: 모은 것은 눌러서 듣기, 못 모은 것은 잠김
+	local chips = new("Frame", {
+		Position = UDim2.new(0, 0, 0, 144),
+		Size = UDim2.new(1, 0, 1, -144),
+		BackgroundTransparency = 1,
+		ZIndex = 23,
+		Parent = f,
+	}, {
+		new("UIGridLayout", {
+			CellSize = UDim2.new(0.5, -3, 0, 24),
+			CellPadding = UDim2.fromOffset(4, 4),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
+	})
+	for i, s in ipairs(all) do
+		local have = got and got[s.key]
+		local variant = string.sub(s.key, -1)
+		local b = new("TextButton", {
+			LayoutOrder = i,
+			BackgroundColor3 = have and Color3.fromRGB(255, 226, 150) or Color3.fromRGB(225, 220, 212),
+			Text = have and (Config.BoneKindName[s.kind] .. " " .. variant) or "🔒",
+			Font = FONT,
+			TextSize = 11,
+			TextColor3 = have and Color3.fromRGB(90, 50, 20) or Color3.fromRGB(150, 140, 130),
+			AutoButtonColor = have and true or false,
+			ZIndex = 24,
+			Parent = chips,
+		}, { Util.corner(8) })
+		if have then
+			b.Activated:Connect(function()
+				Sfx.play(s.id, 1, 0.97 + math.random() * 0.06)
+				hop(model)
+				local sc = b:FindFirstChildOfClass("UIScale") or new("UIScale", { Parent = b })
+				sc.Scale = 1.25
+				Util.tween(sc, 0.25, { Scale = 1 }, Enum.EasingStyle.Back)
+			end)
+		end
+	end
+	return f
+end
+
+local function buildPanel()
+	panel = new("TextButton", {
+		Name = "BookPanel",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundTransparency = 0.45,
+		Text = "",
+		AutoButtonColor = false,
+		Visible = false,
+		ZIndex = 20,
+		Parent = gui,
+	})
+	local page = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.52),
+		Size = UDim2.fromScale(0.86, 0.8),
+		BackgroundColor3 = PAPER,
+		Active = true,
+		ZIndex = 21,
+		Parent = panel,
+	}, {
+		Util.corner(18),
+		Util.stroke(COVER, 6),
+		new("UISizeConstraint", { MaxSize = Vector2.new(820, 520) }),
+	})
+	titleLabel = new("TextLabel", {
+		Position = UDim2.new(0, 20, 0, 10),
+		Size = UDim2.new(1, -90, 0, 34),
+		BackgroundTransparency = 1,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = "🦴 뼈소리 도감",
+		Font = FONT,
+		TextSize = 24,
+		TextColor3 = COVER_DARK,
+		ZIndex = 22,
+		Parent = page,
+	})
+	local close = new("TextButton", {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -12, 0, 10),
+		Size = UDim2.fromOffset(40, 34),
+		BackgroundColor3 = COVER,
+		Text = "✕",
+		Font = FONT,
+		TextSize = 20,
+		TextColor3 = Color3.new(1, 1, 1),
+		Modal = true,
+		ZIndex = 23,
+		Parent = page,
+	}, { Util.corner(10) })
+	close.Activated:Connect(function()
+		Sfx.play("tap", 0.5)
+		Collection.close()
+	end)
+	grid = new("ScrollingFrame", {
+		Position = UDim2.new(0, 14, 0, 52),
+		Size = UDim2.new(1, -28, 1, -64),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 6,
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		CanvasSize = UDim2.new(),
+		ZIndex = 22,
+		Parent = page,
+	}, {
+		new("UIGridLayout", {
+			CellSize = UDim2.fromOffset(160, 300),
+			CellPadding = UDim2.fromOffset(10, 10),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
+	})
+end
+
+function Collection.open()
+	if not enabled then
+		return
+	end
+	for _, c in ipairs(grid:GetChildren()) do
+		if not c:IsA("UIGridLayout") then
+			c:Destroy()
+		end
+	end
+	spinModels = {}
+	for i, p in ipairs(Config.Patients) do
+		local c = card(p)
+		c.LayoutOrder = i
+		c.Parent = grid
+	end
+	titleLabel.Text = "🦴 뼈소리 도감   " .. collectedPatients() .. " / " .. #Config.Patients .. "명"
+	panel.Visible = true
+	Sfx.play("tap", 0.5)
+	if spinConn then
+		spinConn:Disconnect()
+	end
+	local t0 = os.clock()
+	spinConn = RunService.RenderStepped:Connect(function()
+		local t = os.clock() - t0
+		for _, m in ipairs(spinModels) do
+			if m.model.Parent then
+				m.model:PivotTo(CFrame.new(0, m.hop or 0, 0) * CFrame.Angles(0, math.sin(t * 0.8 + m.phase) * 0.6, 0))
+			end
+		end
+	end)
+end
+
+function Collection.close()
+	if panel then
+		panel.Visible = false
+	end
+	if spinConn then
+		spinConn:Disconnect()
+		spinConn = nil
+	end
+end
+
+function Collection.toggle()
+	if panel.Visible then
+		Collection.close()
+	else
+		Collection.open()
+	end
+end
+
+function Collection.isOpen()
+	return panel ~= nil and panel.Visible
+end
+
+----------------------------------------------------------------
+-- 미니어처가 되어 책으로 빨려 들어가기
+----------------------------------------------------------------
+local function eachPart(model, fn)
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("BasePart") then
+			fn(d)
+		end
+	end
+end
+
+function Collection.suckIn(patient, hud)
+	local model = patient.model
+	if not model or not model.Parent then
+		return
+	end
+	local camera = workspace.CurrentCamera
+	local start = model:GetPivot()
+	local scale0 = 1
+	pcall(function()
+		scale0 = model:GetScale()
+	end)
+	local function setScale(k)
+		pcall(function()
+			model:ScaleTo(scale0 * k)
+		end)
+	end
+	-- 반짝 + 뿅: 먼저 그 자리에서 미니어처로 작아짐
+	local sparkle = Instance.new("Attachment")
+	sparkle.WorldPosition = start.Position
+	sparkle.Parent = workspace.Terrain
+	local pe = Instance.new("ParticleEmitter")
+	pe.Color = ColorSequence.new(Color3.fromRGB(255, 240, 170))
+	pe.LightEmission = 1
+	pe.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 0) })
+	pe.Speed = NumberRange.new(3, 7)
+	pe.Lifetime = NumberRange.new(0.4, 0.8)
+	pe.SpreadAngle = Vector2.new(180, 180)
+	pe.Enabled = false
+	pe.Parent = sparkle
+	pe:Emit(30)
+	Sfx.play("chime", 0.6, 1.3)
+	local t = 0
+	while t < 0.45 do
+		t = t + RunService.RenderStepped:Wait()
+		local a = math.min(1, t / 0.45)
+		local k = 1 - 0.7 * (1 - (1 - a) * (1 - a))
+		setScale(k)
+		model:PivotTo(start * CFrame.new(0, 0, -0.6 * a))
+	end
+	task.wait(0.15)
+	-- 책으로 슝: 화면 왼쪽 아래 책 위치를 향해 빙글빙글 날아감
+	local from = model:GetPivot()
+	t = 0
+	local dur = 0.6
+	Sfx.play("tap", 0.8, 1.6)
+	while t < dur do
+		t = t + RunService.RenderStepped:Wait()
+		local a = math.min(1, t / dur)
+		local e = a * a
+		local bp = Collection.bookScreenPos()
+		local ray = camera:ViewportPointToRay(bp.X, bp.Y)
+		local target = ray.Origin + ray.Direction * 3
+		local pos = from.Position:Lerp(target, e)
+		setScale(0.3 * (1 - 0.85 * e))
+		model:PivotTo(CFrame.new(pos) * from.Rotation * CFrame.Angles(0, a * math.pi * 5, 0))
+		if a > 0.6 then
+			local fade = (a - 0.6) / 0.4
+			eachPart(model, function(p)
+				p.LocalTransparencyModifier = fade
+			end)
+		end
+	end
+	model:Destroy()
+	sparkle:Destroy()
+	Collection.bounce()
+	Sfx.play(Config.BoneSounds[math.random(1, #Config.BoneSounds)].id, 0.5, 1.4)
+	if hud then
+		hud.popText("+ 도감 수집!", Collection.bookScreenPos() + Vector2.new(60, -40), Color3.fromRGB(255, 226, 150), 26)
+	end
+end
+
+----------------------------------------------------------------
+function Collection.init(screenGui)
+	gui = screenGui
+	makeBook()
+	buildPanel()
+	updateCount()
+	task.spawn(Collection.load)
+	UserInputService.InputBegan:Connect(function(input, processed)
+		if processed then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.B and enabled then
+			Collection.toggle()
+		end
+	end)
+end
+
+return Collection
+]]></ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX0000000B"><Properties><string name="Name">Hud</string><ProtectedString name="Source"><![CDATA[-- 화면 UI (상단 칩/대기열, 하단 힌트, 환자 말풍선, 카드, 효과)
 -- ScreenGui.IgnoreGuiInset = true 이므로 UI 좌표 = 뷰포트(마우스) 좌표
 
 local Util = require(script.Parent:WaitForChild("Util"))
@@ -1549,10 +2269,10 @@ end
 
 -- opts = {kick, text, stat, button, onClick}
 function Hud.card(opts)
-	local f = panel("Card", 250)
+	local f = panel("Card", 290)
 	label(f, 18, 30, opts.kick or "", 26, Color3.fromRGB(46, 110, 86))
 	label(f, 56, 70, opts.text or "", 20, Color3.fromRGB(40, 36, 32), FONT)
-	label(f, 128, 40, opts.stat or "", 15, Color3.fromRGB(110, 100, 90), FONT_REG)
+	label(f, 124, 80, opts.stat or "", 14, Color3.fromRGB(110, 100, 90), FONT_REG)
 	button(f, opts.button or "확인", opts.onClick)
 	return f
 end
@@ -1569,7 +2289,7 @@ end
 
 return Hud
 ]]></ProtectedString></Properties></Item>
-<Item class="LocalScript" referent="RBX0000000B"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[-- 클라이언트 시작점: 게임 흐름
+<Item class="LocalScript" referent="RBX0000000C"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[-- 클라이언트 시작점: 게임 흐름
 -- 타이틀 → 한의원(1인칭) → 진찰/아픈 곳 찾기 → 교정 → 결과 → 다음 환자 → 별점
 
 local Players = game:GetService("Players")
@@ -1589,6 +2309,7 @@ local CamCtl = require(script.Parent:WaitForChild("CamCtl"))
 local PatientCtl = require(script.Parent:WaitForChild("PatientCtl"))
 local Search = require(script.Parent:WaitForChild("Search"))
 local Sfx = require(script.Parent:WaitForChild("Sfx"))
+local Collection = require(script.Parent:WaitForChild("Collection"))
 
 -- 교정 방식들 (Config.Patients[n].fix 이름 → 모듈)
 local FixMethods = {
@@ -1662,6 +2383,7 @@ local function enterClinic()
 	Hud.hideFixButton()
 	Hud.setStatus(nil)
 	Hud.setChip("CLINIC · 한의원")
+	Collection.setEnabled(true)
 	Hud.setQueue("대기 환자 " .. (N - cur + 1) .. "명")
 	Hud.setHint("진료 침대 옆에서 [E]를 눌러 맨 앞 환자를 부르세요")
 	if bedPrompt then
@@ -1693,11 +2415,12 @@ local function startExam()
 		return
 	end
 	state = "exam"
+	Collection.setEnabled(false)
 	if bedPrompt then
 		bedPrompt.Enabled = false
 	end
 	setControls(false)
-	stats = { perfect = 0, soft = 0, hurt = 0, wrong = 0 }
+	stats = { perfect = 0, soft = 0, hurt = 0, wrong = 0, collected = {} }
 
 	Hud.fade(1, 0.35)
 	-- 준비 중 오류가 나도 화면이 검게 멈추지 않도록 보호
@@ -1819,6 +2542,7 @@ end
 -- 결과 / 하루 끝
 ----------------------------------------------------------------
 local function showEnd()
+	Collection.setEnabled(true)
 	state = "end"
 	Hud.setChip(nil)
 	Hud.setQueue(nil)
@@ -1858,8 +2582,33 @@ showResult = function(patient)
 	total.hurt = total.hurt + stats.hurt
 	Hud.showBubble(nil, data.done, nil)
 	Hud.setHint(nil)
+	task.wait(1.2)
+	Hud.hideBubble()
+
+	-- 환자가 미니어처가 되어 도감(책)으로 빨려 들어감
+	local keys = {}
+	local names = {}
+	for _, s in ipairs(Config.BoneSounds) do
+		if stats.collected[s.key] then
+			table.insert(keys, s.key)
+			table.insert(names, Config.BoneKindName[s.kind] .. " " .. string.sub(s.key, -1))
+		end
+	end
+	Collection.setEnabled(true)
+	pcall(function()
+		Collection.suckIn(patient, Hud)
+	end)
+	local fresh = Collection.add(data.id, keys)
+	task.wait(0.5)
+
+	local got
+	if #names > 0 then
+		got = "\n수집한 뼈소리: " .. table.concat(names, " · ") .. (fresh > 0 and ("  (새 소리 " .. fresh .. "개!)") or "")
+	else
+		got = "\n완벽한 교정을 하면 이 환자의 뼈소리를 모을 수 있어요"
+	end
 	Hud.card({
-		kick = "치료 완료",
+		kick = "치료 완료 · 도감 등록!",
 		text = "“" .. data.done .. "”",
 		stat = "완벽한 교정 "
 			.. stats.perfect
@@ -1867,7 +2616,8 @@ showResult = function(patient)
 			.. stats.soft
 			.. "회 · 실수 "
 			.. (stats.hurt + stats.wrong)
-			.. "회",
+			.. "회"
+			.. got,
 		button = cur >= N and "오늘의 결과 보기" or "다음 환자 부르기",
 		onClick = function()
 			Hud.fade(1, 0.35)
@@ -1890,6 +2640,7 @@ end
 -- 시작
 ----------------------------------------------------------------
 Hud.init(playerGui)
+Collection.init(Hud.gui())
 
 -- 소리 미리 불러오기 (실패하면 이유를 화면에 표시)
 local soundError = nil
@@ -1961,7 +2712,7 @@ player.CharacterAdded:Connect(function()
 end)
 
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX0000000C"><Properties><string name="Name">PatientCtl</string><ProtectedString name="Source"><![CDATA[-- 내 화면에만 있는 환자들 관리: 줄 세우기, 침대에 눕히기, 관절 틀어짐 표시
+<Item class="ModuleScript" referent="RBX0000000D"><Properties><string name="Name">PatientCtl</string><ProtectedString name="Source"><![CDATA[-- 내 화면에만 있는 환자들 관리: 줄 세우기, 침대에 눕히기, 관절 틀어짐 표시
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -2169,7 +2920,7 @@ end
 
 return PatientCtl
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX0000000D"><Properties><string name="Name">Search</string><ProtectedString name="Source"><![CDATA[-- STEP 1 · 아픈 곳 찾기 (돋보기)
+<Item class="ModuleScript" referent="RBX0000000E"><Properties><string name="Name">Search</string><ProtectedString name="Source"><![CDATA[-- STEP 1 · 아픈 곳 찾기 (돋보기)
 -- 정답에 가까울수록 렌즈가 붉어지고 두근거림이 빨라짐. 클릭으로 판정.
 -- 판정은 화면 픽셀 거리 기준 (프로토타입과 같은 공식)
 
@@ -2382,7 +3133,7 @@ end
 
 return Search
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX0000000E"><Properties><string name="Name">Sfx</string><ProtectedString name="Source"><![CDATA[-- 효과음 재생 (내 화면에서만 들림)
+<Item class="ModuleScript" referent="RBX0000000F"><Properties><string name="Name">Sfx</string><ProtectedString name="Source"><![CDATA[-- 효과음 재생 (내 화면에서만 들림)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
@@ -2397,6 +3148,10 @@ group.Volume = 1
 group.Parent = SoundService
 
 local function idFor(name)
+	-- "rbxassetid://..." 를 직접 넘겨도 됨 (뼈소리 라이브러리)
+	if string.sub(name, 1, 13) == "rbxassetid://" then
+		return name
+	end
 	local v = Config.Sounds[name]
 	if type(v) == "table" then
 		return v[math.random(1, #v)]
@@ -2445,7 +3200,14 @@ function Sfx.preload(onDone)
 	local ContentProvider = game:GetService("ContentProvider")
 	local sounds = {}
 	local names = {}
+	local all = {}
 	for name, v in pairs(Config.Sounds) do
+		all[name] = v
+	end
+	for _, b in ipairs(Config.BoneSounds) do
+		all["bone " .. b.key] = b.id
+	end
+	for name, v in pairs(all) do
 		local ids = type(v) == "table" and v or { v }
 		for _, id in ipairs(ids) do
 			local snd = Instance.new("Sound")
@@ -2498,7 +3260,7 @@ end
 
 return Sfx
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX0000000F"><Properties><string name="Name">Title</string><ProtectedString name="Source"><![CDATA[-- 시작/로딩 화면: 부러진 뼈 두 개 + 스파크, 로딩바, 시작 버튼 → 크랙 연출
+<Item class="ModuleScript" referent="RBX00000010"><Properties><string name="Name">Title</string><ProtectedString name="Source"><![CDATA[-- 시작/로딩 화면: 부러진 뼈 두 개 + 스파크, 로딩바, 시작 버튼 → 크랙 연출
 
 local RunService = game:GetService("RunService")
 
@@ -2775,7 +3537,7 @@ end
 
 return Title
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX00000010"><Properties><string name="Name">Util</string><ProtectedString name="Source"><![CDATA[-- 작은 도우미 함수들
+<Item class="ModuleScript" referent="RBX00000011"><Properties><string name="Name">Util</string><ProtectedString name="Source"><![CDATA[-- 작은 도우미 함수들
 
 local TweenService = game:GetService("TweenService")
 
@@ -2851,7 +3613,7 @@ end
 
 return Util
 ]]></ProtectedString></Properties></Item>
-<Item class="Folder" referent="RBX00000012"><Properties><string name="Name">fix</string></Properties><Item class="ModuleScript" referent="RBX00000011"><Properties><string name="Name">Hold</string><ProtectedString name="Source"><![CDATA[-- 교정 방식 "hold": 꾹 눌러 압력을 모으고 초록 구간에서 놓기
+<Item class="Folder" referent="RBX00000013"><Properties><string name="Name">fix</string></Properties><Item class="ModuleScript" referent="RBX00000012"><Properties><string name="Name">Hold</string><ProtectedString name="Source"><![CDATA[-- 교정 방식 "hold": 꾹 눌러 압력을 모으고 초록 구간에서 놓기
 -- 부위/환자마다 다른 방식을 만들고 싶으면 이 파일을 복사해서
 -- 같은 형태(Method.run(ctx))로 만들고 Config.Patients[n].fix 에 이름을 적으면 됨
 
@@ -3046,17 +3808,24 @@ function Hold.run(ctx)
 		elseif t < Config.WIN0 then
 			patient:setTheta(math.max(0, patient.theta - Config.SOFT_FIX))
 			stats.soft = stats.soft + 1
-			Sfx.play("pop", 0.8, 0.95 + math.random() * 0.1)
+			-- 약한 교정: 가벼운 뚝/딱
+			local light = Config.BoneSounds[math.random(1, 6)]
+			Sfx.play(light.id, 0.55, 1.05 + math.random() * 0.1)
 			cam.shake(0.45)
-			hud.popText(Util.pick({ "톡", "탁", "똑" }), textPos(), Color3.fromRGB(255, 224, 138), 32)
+			hud.popText(Config.BoneKindName[light.kind], textPos(), Color3.fromRGB(255, 224, 138), 32)
 			burst(patient:painPosition(), Color3.fromRGB(255, 224, 138), 8)
 		elseif t <= Config.WIN1 then
 			patient:setTheta(math.max(0, patient.theta - Config.PERFECT_FIX))
 			stats.perfect = stats.perfect + 1
-			Sfx.crack(1)
+			-- 완벽: 이 환자만의 역동적인 뼈소리 (도감에 수집됨)
+			local pool = Config.soundsForPatient(patient.data)
+			local bone = pool[math.random(1, #pool)]
+			Sfx.play(bone.id, 1, 0.97 + math.random() * 0.06)
+			stats.collected = stats.collected or {}
+			stats.collected[bone.key] = true
 			cam.shake(1.1)
 			hud.flash(0.55)
-			hud.popText(Util.pick({ "뚜둑!", "우드득!", "크드득!", "뚝!" }), textPos(), Color3.new(1, 1, 1), 48)
+			hud.popText(Config.BoneKindName[bone.kind] .. "!", textPos(), Color3.new(1, 1, 1), 48)
 			burst(patient:painPosition(), Color3.fromRGB(255, 243, 196), 26)
 		else
 			hurt()

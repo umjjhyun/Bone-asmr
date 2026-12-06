@@ -563,10 +563,10 @@ end
 
 -- opts = {kick, text, stat, button, onClick}
 function Hud.card(opts)
-	local f = panel("Card", 250)
+	local f = panel("Card", 290)
 	label(f, 18, 30, opts.kick or "", 26, Color3.fromRGB(46, 110, 86))
 	label(f, 56, 70, opts.text or "", 20, Color3.fromRGB(40, 36, 32), FONT)
-	label(f, 128, 40, opts.stat or "", 15, Color3.fromRGB(110, 100, 90), FONT_REG)
+	label(f, 124, 80, opts.stat or "", 14, Color3.fromRGB(110, 100, 90), FONT_REG)
 	button(f, opts.button or "확인", opts.onClick)
 	return f
 end
