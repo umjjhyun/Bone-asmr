@@ -53,7 +53,7 @@ local function makePatient(index, data)
 	model.Name = "Patient" .. index
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
 	humanoid.DisplayName = data.who
-	humanoid.NameDisplayDistance = 40
+	humanoid.NameDisplayDistance = 14
 	humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
 
 	local head = model:FindFirstChild("Head")

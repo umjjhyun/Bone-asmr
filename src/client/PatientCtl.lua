@@ -20,6 +20,29 @@ local function standHeight(model)
 	return 3
 end
 
+-- 이름이 같은 다른 종류(Attachment, 제약 등)가 아닌 진짜 Motor6D 를 찾는다
+function PatientCtl.findMotor(model, part, name)
+	if part then
+		for _, c in ipairs(part:GetChildren()) do
+			if (c:IsA("Motor6D") or c:IsA("AnimationConstraint")) and c.Name == name then
+				return c
+			end
+		end
+	end
+	for _, d in ipairs(model:GetDescendants()) do
+		if (d:IsA("Motor6D") or d:IsA("AnimationConstraint")) and d.Name == name then
+			return d
+		end
+	end
+	-- 이름이 달라도 이 부위를 움직이는 Motor6D 면 사용
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("Motor6D") and d.Part1 == part then
+			return d
+		end
+	end
+	return nil
+end
+
 -- 템플릿에서 환자 하나 만들기
 function PatientCtl.spawn(index)
 	if not folder then
@@ -58,9 +81,14 @@ function PatientCtl.spawn(index)
 	local part = model:FindFirstChild(j.part)
 	self.painPart = part
 	self.painAttachment = part and part:FindFirstChild(j.attachment)
-	self.motor = part and part:FindFirstChild(j.motor)
+	self.motor = PatientCtl.findMotor(model, part, j.motor)
 	if self.motor then
-		self.motorC0 = self.motor.C0
+		pcall(function()
+			self.motorC0 = self.motor.C0
+		end)
+		self.motorC0 = self.motorC0 or CFrame.new()
+	else
+		warn("[BoneASMR] 관절을 못 찾음:", j.motor)
 	end
 	model.Parent = folder
 	return self
@@ -137,7 +165,23 @@ function PatientCtl:updatePose(dt)
 	else
 		rot = CFrame.Angles(0, 0, r)
 	end
-	self.motor.C0 = self.motorC0 * rot
+	-- 새 아바타 관절에서는 C0 가 읽기 전용일 수 있어서 Transform 으로 대신 꺾음
+	-- 둘 다 안 되면 관절 표시만 끄고 게임은 계속 진행
+	if self.poseMode ~= "transform" then
+		local ok = pcall(function()
+			self.motor.C0 = self.motorC0 * rot
+		end)
+		if ok then
+			return
+		end
+		self.poseMode = "transform"
+	end
+	local ok2 = pcall(function()
+		self.motor.Transform = rot
+	end)
+	if not ok2 then
+		self.motor = nil
+	end
 end
 
 -- 아파서 움찔
