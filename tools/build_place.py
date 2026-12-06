@@ -58,10 +58,8 @@ def main():
     out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "BoneASMR.rbxlx")
     project = json.load(open(os.path.join(ROOT, "default.project.json"), encoding="utf-8"))
     body = "".join(from_node(k, v) for k, v in project["tree"].items() if not k.startswith("$"))
-    xml = ('<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" '
-           'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '
-           'xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">\n'
-           + body + "</roblox>\n")
+    # Open Cloud 업로드는 xmlns/External 헤더나 파일 끝 줄바꿈이 있으면 "Invalid Content stream" 으로 거부함
+    xml = '<roblox version="4">\n' + item("Workspace", "Workspace") + body + "</roblox>"
     with open(out, "w", encoding="utf-8") as f:
         f.write(xml)
     print("wrote", out)
