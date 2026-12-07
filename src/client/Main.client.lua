@@ -38,6 +38,7 @@ local FixMethods = {
 	swing = require(fixFolder:WaitForChild("Swing")), -- 어깨: 망치 내려치기
 	dial = require(fixFolder:WaitForChild("Dial")), -- 목: 목 돌리기 다이얼
 	beat = require(fixFolder:WaitForChild("Beat")), -- 발목: 리듬 링
+	needle = require(fixFolder:WaitForChild("Needle")), -- 침술실: 미용침
 }
 
 -- 기본 이동 조작 켜고 끄기
@@ -80,7 +81,7 @@ local function customerWaiting()
 	if not myClinic then
 		return false
 	end
-	for b = 1, 2 do
+	for b = 1, Config.BED_COUNT do
 		local m = Customers.mattressOf(myClinic, b)
 		if m and (m:GetAttribute("Customer") or 0) ~= 0 and not m:GetAttribute("Treating") then
 			return true
@@ -198,7 +199,12 @@ local function startExam(b)
 		return
 	end
 	Hud.fade(0, 0.35)
-	runSearch(patient)
+	if patient.data.beauty then
+		-- 미용침: 아픈 곳 찾기 없이 바로 시술
+		startFix(patient)
+	else
+		runSearch(patient)
+	end
 end
 
 setupExam = function(patient)
@@ -207,6 +213,9 @@ setupExam = function(patient)
 	char:PivotTo(L.doctorSpot)
 	patient:layOnBed()
 	local th0 = Config.TH0 * (1 + (math.random() * 2 - 1) * Config.TH0_RANDOM)
+	if patient.data.beauty then
+		th0 = 0
+	end
 	patient:setTheta(th0)
 	patient.shownTheta = th0
 	patient:updatePose(1)
@@ -217,8 +226,12 @@ setupExam = function(patient)
 	else
 		Hud.setQueue(examBed .. "번 침대 · " .. data.who)
 	end
-	Hud.setChip("STEP 1 · SEARCH WRONG POINT", Color3.fromRGB(150, 50, 40))
-	Hud.setHint("돋보기로 아픈 곳 찾기 · 가까울수록 빨개짐 · 찾으면 클릭")
+	if data.beauty then
+		Hud.setQueue("침술실 · " .. data.who)
+	else
+		Hud.setChip("STEP 1 · SEARCH WRONG POINT", Color3.fromRGB(150, 50, 40))
+		Hud.setHint("돋보기로 아픈 곳 찾기 · 가까울수록 빨개짐 · 찾으면 클릭")
+	end
 	-- 말풍선은 환자 머리 위를 따라다님
 	local head = patient.model:FindFirstChild("Head")
 	Hud.setBubbleAnchor(function()
@@ -273,10 +286,14 @@ startFix = function(patient)
 	local data = patient.data
 	local method = FixMethods[data.fix] or FixMethods.hold
 	local tech = Config.Techniques[data.fix]
-	Hud.setChip(
-		"STEP 2 · " .. (tech and tech.name or "교정") .. " · " .. data.part .. " · " .. (method.title or ""),
-		Color3.fromRGB(46, 110, 86)
-	)
+	if data.beauty then
+		Hud.setChip((tech and tech.name or "미용침") .. " · " .. data.part, Color3.fromRGB(150, 70, 120))
+	else
+		Hud.setChip(
+			"STEP 2 · " .. (tech and tech.name or "교정") .. " · " .. data.part .. " · " .. (method.title or ""),
+			Color3.fromRGB(46, 110, 86)
+		)
+	end
 	Hud.setHint(method.hint or "탭!")
 	Hud.showBubble(nil, data.ko, data.en)
 	-- 아픈 곳 가까이로 카메라 이동
@@ -298,7 +315,11 @@ startFix = function(patient)
 		stats = stats,
 		onFx = onFx,
 		onHurt = function()
-			Hud.showBubble(nil, "으아악! 살살 해주세요!", "Ouch! Gently, please!")
+			if data.beauty then
+				Hud.showBubble(nil, "아야, 따가워요!", "Ow, that stings!")
+			else
+				Hud.showBubble(nil, "으아악! 살살 해주세요!", "Ouch! Gently, please!")
+			end
 			task.delay(1, function()
 				if state == "fix" then
 					Hud.showBubble(nil, data.ko, data.en)
@@ -342,7 +363,10 @@ local function rankUpFx(res)
 	end
 	local r = Config.rankOf(player:GetAttribute("XP") or 0)
 	local rk = Config.Ranks[r]
-	local extra = rk.unlock and (" · " .. rk.unlock .. " (전용 침대 · 준비 중)") or ""
+	local extra = ""
+	if rk.unlock then
+		extra = rk.ready and (" · " .. rk.unlock .. " 배움 (침술실)") or (" · " .. rk.unlock .. " (준비 중)")
+	end
 	task.delay(0.6, function()
 		Sfx.play("chime", 1, 0.8)
 		Hud.flash(0.4, Color3.fromRGB(255, 226, 150))
@@ -412,6 +436,34 @@ showResult = function(patient)
 		})
 	end)
 	res = ok and res or nil
+
+	if data.beauty then
+		-- 미용침 손님: 일어나서 문으로 나감 (도감 없음)
+		pcall(function()
+			patient:standFacing(L.standSpot, L.door)
+			local door = L.door
+			patient:walkPath({ Vector3.new(door.X, door.Y, door.Z - 4), door, door + Vector3.new(0, 0, 8) }, 9, function()
+				patient:destroy()
+			end)
+		end)
+		task.delay(20, function()
+			patient:destroy()
+		end)
+		rankUpFx(res)
+		Hud.card({
+			kick = "미용침 끝",
+			text = "“" .. data.done .. "”",
+			stat = "정확 " .. stats.perfect .. " · 얕음 " .. stats.soft .. " · 따끔 " .. stats.hurt .. payText(res),
+			button = "진료실로",
+			onClick = function()
+				Hud.fade(1, 0.25)
+				CamCtl.exit()
+				enterClinic()
+				Hud.fade(0, 0.25)
+			end,
+		})
+		return
+	end
 
 	-- 환자가 미니어처가 되어 도감(책)으로 빨려 들어감
 	local keys, names = collectedKeys()
@@ -507,7 +559,7 @@ task.spawn(function()
 				and PatientMode.isInjured()
 				and not occupied
 				and not f:GetAttribute("Busy")
-			for b = 1, 2 do
+			for b = 1, Config.BED_COUNT do
 				local call, m = bedPrompt(i, b)
 				if call then
 					-- 침대 버튼은 처음 보일 때 한 번만 연결 (2번 침대는 나중에 생김)
@@ -523,7 +575,8 @@ task.spawn(function()
 					local waiting = (m:GetAttribute("Customer") or 0) ~= 0 and not m:GetAttribute("Treating")
 					local playerWaiting = b == 1 and occupantWaiting()
 					call.Enabled = mine and state == "clinic" and (waiting or playerWaiting)
-					call.ActionText = playerWaiting and "다친 환자 진찰" or "손님 진찰"
+					call.ActionText = playerWaiting and "다친 환자 진찰"
+						or (b == Config.ACU_BED and "미용침 시술" or "손님 진찰")
 				end
 			end
 		end
@@ -585,7 +638,7 @@ task.spawn(function()
 				Hud.setHint(tostring(a))
 			end
 		elseif kind == "CustomerArrived" then
-			local p = Config.Patients[b]
+			local p = Config.patientData(b)
 			Sfx.play("tap", 0.8, 1.3)
 			Hud.popText("🔔 손님 도착 · " .. (p and p.part or ""), mid + Vector2.new(0, -120), Color3.fromRGB(255, 226, 150), 28)
 			if state == "clinic" then

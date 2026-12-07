@@ -14,6 +14,9 @@ local entries = {} -- ["i:b"] = { ctl, cust, L, taken, lying }
 local function mattressOf(i, b)
 	local folder = workspace:FindFirstChild("Clinic" .. i)
 	local interior = folder and folder:FindFirstChild("Interior")
+	if interior and b == Config.ACU_BED then
+		interior = interior:FindFirstChild("AcuRoom")
+	end
 	local bed = interior and interior:FindFirstChild(b == 1 and "TreatmentBed" or ("TreatmentBed" .. b))
 	return bed and bed:FindFirstChild("Mattress")
 end
@@ -76,7 +79,7 @@ end
 
 local function step()
 	for i = 1, Config.CLINIC_COUNT do
-		for b = 1, 2 do
+		for b = 1, Config.BED_COUNT do
 			local key = i .. ":" .. b
 			local m = mattressOf(i, b)
 			local cust = m and m:GetAttribute("Customer") or 0

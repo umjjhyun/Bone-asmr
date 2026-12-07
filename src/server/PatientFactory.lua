@@ -89,6 +89,13 @@ function PatientFactory.build()
 			model.Parent = folder
 		end
 	end
+	-- 미용침 손님 (Patient101~)
+	for _, data in ipairs(Config.AcuPatients) do
+		local model = makePatient(data.index, data)
+		if model then
+			model.Parent = folder
+		end
+	end
 	folder:SetAttribute("Count", #folder:GetChildren())
 	folder.Parent = ReplicatedStorage
 	return folder

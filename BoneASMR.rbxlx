@@ -1,5 +1,5 @@
 <roblox version="4">
-<Item class="Workspace" referent="RBX00000022"><Properties><string name="Name">Workspace</string></Properties></Item>
+<Item class="Workspace" referent="RBX00000023"><Properties><string name="Name">Workspace</string></Properties></Item>
 <Item class="ReplicatedStorage" referent="RBX00000003"><Properties><string name="Name">ReplicatedStorage</string></Properties><Item class="Folder" referent="RBX00000002"><Properties><string name="Name">Shared</string></Properties><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">Config</string><ProtectedString name="Source"><![CDATA[-- 게임 전체에서 쓰는 수치와 데이터 (서버/클라이언트 공용)
 -- 조작 수치는 웹 프로토타입(docs/prototype/index.html)에서 그대로 가져옴
 
@@ -220,6 +220,117 @@ function Config.soundsForPatient(p)
 		end
 	end
 	return list
+end
+
+----------------------------------------------------------------
+-- 미용침 손님 (침술실 전용, 손님 번호 = 100 + n)
+-- 경혈 위치: 얼굴 기준 x(좌우 -1~1), y(아래 -1 ~ 위 1). depth = 초록 칸 (0~1)
+----------------------------------------------------------------
+Config.ACU_BASE = 100
+Config.Acupoints = {
+	indang = { name = "인당", x = 0, y = 0.28, depth = { 0.25, 0.45 } },
+	yangbaekL = { name = "양백", x = -0.38, y = 0.55, depth = { 0.22, 0.4 } },
+	yangbaekR = { name = "양백", x = 0.38, y = 0.55, depth = { 0.22, 0.4 } },
+	chanjukL = { name = "찬죽", x = -0.2, y = 0.32, depth = { 0.25, 0.42 } },
+	chanjukR = { name = "찬죽", x = 0.2, y = 0.32, depth = { 0.25, 0.42 } },
+	taeyangL = { name = "태양", x = -0.82, y = 0.28, depth = { 0.35, 0.55 } },
+	taeyangR = { name = "태양", x = 0.82, y = 0.28, depth = { 0.35, 0.55 } },
+	sabaekL = { name = "사백", x = -0.34, y = -0.05, depth = { 0.3, 0.48 } },
+	sabaekR = { name = "사백", x = 0.34, y = -0.05, depth = { 0.3, 0.48 } },
+	younghyangL = { name = "영향", x = -0.26, y = -0.28, depth = { 0.4, 0.6 } },
+	younghyangR = { name = "영향", x = 0.26, y = -0.28, depth = { 0.4, 0.6 } },
+	jichangL = { name = "지창", x = -0.32, y = -0.52, depth = { 0.45, 0.65 } },
+	jichangR = { name = "지창", x = 0.32, y = -0.52, depth = { 0.45, 0.65 } },
+	hyeopgeoL = { name = "협거", x = -0.72, y = -0.55, depth = { 0.55, 0.75 } },
+	hyeopgeoR = { name = "협거", x = 0.72, y = -0.55, depth = { 0.55, 0.75 } },
+	seungjang = { name = "승장", x = 0, y = -0.78, depth = { 0.45, 0.62 } },
+}
+
+local HEAD_JOINT = { part = "Head", attachment = "NeckRigAttachment", motor = "Neck", axis = "Y" }
+Config.AcuPatients = {
+	{
+		id = "acu_forehead",
+		who = "거울 자주 보는 아주머니",
+		ko = "이마 주름이 자꾸 신경 쓰여요.",
+		en = "My forehead wrinkles bother me.",
+		part = "이마 · Forehead",
+		done = "어머, 이마가 맨질맨질해요!",
+		skin = rgb("#f0c8a8"),
+		shirt = rgb("#c86a8a"),
+		pants = rgb("#4a3e52"),
+		hair = rgb("#5a3424"),
+		points = { "indang", "yangbaekL", "yangbaekR", "chanjukL", "chanjukR" },
+	},
+	{
+		id = "acu_puffy",
+		who = "아침마다 붓는 회사원",
+		ko = "아침마다 얼굴이 퉁퉁 부어요.",
+		en = "My face gets puffy every morning.",
+		part = "볼 · Cheeks",
+		done = "얼굴이 한결 가벼워요!",
+		skin = rgb("#e8b896"),
+		shirt = rgb("#7d8fa8"),
+		pants = rgb("#2f3440"),
+		hair = rgb("#1e1a18"),
+		points = { "sabaekL", "sabaekR", "younghyangL", "younghyangR", "jichangL", "jichangR" },
+	},
+	{
+		id = "acu_darkcircle",
+		who = "밤샘 게이머",
+		ko = "다크서클이 턱까지 내려왔어요.",
+		en = "My dark circles reach my chin.",
+		part = "눈가 · Eyes",
+		done = "눈이 번쩍 떠져요!",
+		skin = rgb("#dcb08e"),
+		shirt = rgb("#3c3c48"),
+		pants = rgb("#262a30"),
+		hair = rgb("#2a2a34"),
+		points = { "chanjukL", "chanjukR", "taeyangL", "taeyangR", "sabaekL", "sabaekR" },
+	},
+	{
+		id = "acu_jaw",
+		who = "결혼식 앞둔 신랑",
+		ko = "사진 찍기 전에 턱선 좀 살려 주세요.",
+		en = "Sharpen my jawline before the photos.",
+		part = "턱선 · Jawline",
+		done = "사진 잘 나오겠는데요?",
+		skin = rgb("#e4b48e"),
+		shirt = rgb("#f4f4f0"),
+		pants = rgb("#22242c"),
+		hair = rgb("#191512"),
+		points = { "hyeopgeoL", "hyeopgeoR", "jichangL", "jichangR", "seungjang" },
+	},
+	{
+		id = "acu_idol",
+		who = "오디션 앞둔 연습생",
+		ko = "내일 오디션이에요. 얼굴 좀 살려 주세요!",
+		en = "Audition tomorrow. Save my face!",
+		part = "얼굴 전체 · Face",
+		done = "이 얼굴이면 붙겠어요!",
+		skin = rgb("#f4d2b8"),
+		shirt = rgb("#ffb0c8"),
+		pants = rgb("#5c6cb0"),
+		hair = rgb("#e8d070"),
+		points = { "indang", "taeyangL", "taeyangR", "younghyangL", "younghyangR", "hyeopgeoL", "hyeopgeoR" },
+	},
+}
+for k, p in ipairs(Config.AcuPatients) do
+	p.index = Config.ACU_BASE + k
+	p.fix = "needle"
+	p.beauty = true
+	p.joint = HEAD_JOINT
+	p.bones = {}
+end
+
+-- 손님 번호 → 데이터 (1~5 골절 손님, 101~ 미용침 손님)
+function Config.patientData(index)
+	if type(index) ~= "number" then
+		return nil
+	end
+	if index > Config.ACU_BASE then
+		return Config.AcuPatients[index - Config.ACU_BASE]
+	end
+	return Config.Patients[index]
 end
 
 Config.PatientById = {}
@@ -474,10 +585,21 @@ Config.CUSTOMER_GAP_MIN = 20 -- 다음 손님까지 (초, 랜덤)
 Config.CUSTOMER_GAP_MAX = 35
 Config.CUSTOMER_FIRST = 5 -- 문 연 직후 첫 손님
 
--- 침대 b 번 배치 (2번 침대는 1번보다 +z 12)
+Config.BED_COUNT = 3 -- 1 기본, 2 침대 추가, 3 침술실
+Config.ACU_BED = 3
+
+-- 침대 b 번이 1번 침대에서 얼마나 떨어졌나 (2번은 +z 12, 3번 침술실은 한의원 왼쪽 칸)
+function Config.bedOffset(b)
+	if b == Config.ACU_BED then
+		return Vector3.new(-34, 0, 3)
+	end
+	return Vector3.new(0, 0, ((b or 1) - 1) * 12)
+end
+
+-- 침대 b 번 배치
 function Config.bedLayout(clinicIndex, b)
 	local L = Config.clinicLayout(clinicIndex)
-	local d = Vector3.new(0, 0, (b - 1) * 12)
+	local d = Config.bedOffset(b)
 	L.bed = b
 	L.bedCenter = L.bedCenter + d
 	L.doctorSpot = L.doctorSpot + d
@@ -496,13 +618,15 @@ Config.Techniques = {
 	beat = { name = "부항", fee = 120 },
 	swing = { name = "추나요법", fee = 160 },
 	reflex = { name = "정골 교정", fee = 200 },
+	-- 미용 시술: 전용 침대 + 계급 필요 (rank = Config.Ranks 번호)
+	needle = { name = "미용침", fee = 260, rank = 2, beauty = true },
 }
 
 -- 의사 계급 (경험치 xp 기준). 기본 교정(위 5가지)은 실습생부터 전부 가능
 -- unlock: 상위 계급 미용 시술 (전용 침대 업그레이드 필요 · 준비 중)
 Config.Ranks = {
 	{ name = "실습생", xp = 0 },
-	{ name = "인턴", xp = 40, unlock = "미용침" },
+	{ name = "인턴", xp = 40, unlock = "미용침", ready = true },
 	{ name = "레지던트", xp = 120, unlock = "미용뜸" },
 	{ name = "전문의", xp = 250, unlock = "미용 부항" },
 	{ name = "명의", xp = 450, unlock = "미용 추나" },
@@ -519,12 +643,18 @@ function Config.rankOf(xp)
 end
 
 function Config.knowsTech(xp, tech)
-	-- 기본 의술은 계급 상관없이 가능
-	return Config.Techniques[tech] ~= nil
+	-- 기본 의술은 계급 상관없이 가능. 미용 시술만 계급 필요
+	local t = Config.Techniques[tech]
+	if not t then
+		return false
+	end
+	return Config.rankOf(xp) >= (t.rank or 1)
 end
 
 function Config.techRank(tech)
-	return 1, Config.Ranks[1]
+	local t = Config.Techniques[tech]
+	local r = t and t.rank or 1
+	return r, Config.Ranks[r]
 end
 
 -- 진료비/경험치. stats = {perfect, soft, hurt, wrong}
@@ -546,6 +676,7 @@ Config.Upgrades = {
 	{ id = "led", name = "LED 간판", price = 800, desc = "손님 30% 더 자주" },
 	{ id = "bed2", name = "침대 추가", price = 1500, desc = "손님 2명 동시에" },
 	{ id = "pharmacy", name = "2층 약국", price = 3000, desc = "진료비 +50%" },
+	{ id = "acu", name = "침술실", price = 2000, desc = "미용침 손님 · 인턴부터" },
 }
 -- 데코(보석 💎). slot 마다 하나 장착
 Config.Decor = {
@@ -1510,6 +1641,7 @@ for i, folder in ipairs(clinicFolders) do
 		beds = {
 			{ mattress = mattress, cust = 0, untilT = 0, nextT = 0, treating = false },
 			{ mattress = nil, cust = 0, untilT = 0, nextT = 0, treating = false },
+			{ mattress = nil, cust = 0, untilT = 0, nextT = 0, treating = false }, -- 3: 침술실
 		},
 	}
 	folder:SetAttribute("Doctor", "")
@@ -1568,7 +1700,7 @@ local function placeExtra(c, name, on)
 	local inside = c.folder.Interior:FindFirstChild(name) or c.folder:FindFirstChild(name)
 	local stored = store and store:FindFirstChild(name)
 	if on and stored then
-		stored.Parent = name == "TreatmentBed2" and c.folder.Interior or c.folder
+		stored.Parent = (name == "TreatmentBed2" or name == "AcuRoom") and c.folder.Interior or c.folder
 	elseif not on and inside and store then
 		inside.Parent = store
 	end
@@ -1595,10 +1727,16 @@ local function applyClinic(c)
 	placeExtra(c, "LED", upg.led == true)
 	placeExtra(c, "TreatmentBed2", upg.bed2 == true)
 	placeExtra(c, "Pharmacy", upg.pharmacy == true)
+	placeExtra(c, "AcuRoom", upg.acu == true)
 	local bed2 = c.folder.Interior:FindFirstChild("TreatmentBed2")
 	c.beds[2].mattress = bed2 and bed2:FindFirstChild("Mattress") or nil
-	if c.beds[2].mattress then
-		c.beds[2].mattress:SetAttribute("Clinic", c.index)
+	local acuRoom = c.folder.Interior:FindFirstChild("AcuRoom")
+	local bed3 = acuRoom and acuRoom:FindFirstChild("TreatmentBed3")
+	c.beds[3].mattress = bed3 and bed3:FindFirstChild("Mattress") or nil
+	for _, bed in ipairs(c.beds) do
+		if bed.mattress then
+			bed.mattress:SetAttribute("Clinic", c.index)
+		end
 	end
 	c.folder:SetAttribute("Beds", bed2 and 2 or 1)
 	local function pick(slot)
@@ -2080,6 +2218,15 @@ local function setBedAttrs(bed)
 end
 
 local function pickCustomer(c, b)
+	if b == Config.ACU_BED then
+		-- 침술실: 미용침 손님
+		local last = c.beds[b].lastCust
+		local k = math.random(1, #Config.AcuPatients)
+		if Config.ACU_BASE + k == last and #Config.AcuPatients > 1 then
+			k = k % #Config.AcuPatients + 1
+		end
+		return Config.ACU_BASE + k
+	end
 	local data = playerData[c.doctor]
 	local xp = data and data.xp or 0
 	local other = c.beds[3 - b].cust
@@ -2117,9 +2264,14 @@ task.spawn(function()
 		task.wait(0.25)
 		local now = workspace:GetServerTimeNow()
 		for _, c in ipairs(clinics) do
-			local nb = c.beds[2].mattress and 2 or 1
+			local dd = c.doctor and playerData[c.doctor]
 			for b, bed in ipairs(c.beds) do
-				if not c.doctor or b > nb then
+				-- 침술실은 미용침(인턴부터)을 배워야 손님이 옴
+				local locked = b == Config.ACU_BED and not Config.knowsTech(dd and dd.xp or 0, "needle")
+				if locked and bed.mattress and c.doctor and bed.cust == 0 then
+					local _, rk = Config.techRank("needle")
+					setTimer(bed, "미용침 · " .. rk.name .. "부터", Color3.fromRGB(255, 190, 220))
+				elseif not c.doctor or not bed.mattress then
 					if bed.cust ~= 0 then
 						bed.cust = 0
 						bed.treating = false
@@ -2154,6 +2306,7 @@ task.spawn(function()
 						end
 						if now >= bed.nextT then
 							bed.cust = pickCustomer(c, b)
+							bed.lastCust = bed.cust
 							bed.untilT = now + Config.CUSTOMER_WALK + Config.CUSTOMER_WAIT
 							if bed.mattress then
 								bed.mattress:SetAttribute("LastLeave", "")
@@ -2239,7 +2392,7 @@ customerDone.OnServerInvoke = function(player, b, stats)
 		hurt = count(stats.hurt, 30),
 		wrong = count(stats.wrong, 30),
 	}
-	local p = Config.Patients[bed.cust]
+	local p = Config.patientData(bed.cust)
 	local data = playerData[player]
 	local fee, xp, gems = Config.payFor(p.fix, st, data and data.upg.pharmacy)
 	if data then
@@ -2554,7 +2707,7 @@ local function treatmentBed(parent, b)
 	local model = Instance.new("Model")
 	model.Name = b == 1 and "TreatmentBed" or ("TreatmentBed" .. b)
 	model.Parent = parent
-	local c, s = L.bedCenter + Vector3.new(0, 0, (b - 1) * 12), L.bedSize
+	local c, s = L.bedCenter + Config.bedOffset(b), L.bedSize
 	local f = L.floorY
 	-- 다리 4개
 	for _, sx in ipairs({ -1, 1 }) do
@@ -2886,6 +3039,50 @@ local function buildClinic(i)
 		block(led, "LedBar", Vector3.new(0.35, 4.6, 0.3), x, 10.5, 11.9, Color3.fromRGB(255, 120, 200), Enum.Material.Neon)
 	end
 
+	-- 침술실 (업그레이드): 왼쪽 칸에 미용침 전용 침대
+	local acu = Instance.new("Model")
+	acu.Name = "AcuRoom"
+	acu.Parent = extras
+	local bed3 = treatmentBed(acu, Config.ACU_BED)
+	local ac = L.bedCenter + Config.bedOffset(Config.ACU_BED)
+	block(acu, "Partition", Vector3.new(0.4, 8, 20), ac.X + 12, f, ac.Z - 1, Color3.fromRGB(240, 236, 226))
+	-- 입구 위 간판
+	local acuSign = block(acu, "AcuSign", Vector3.new(8, 1.8, 0.4), ac.X, f + 9, ac.Z + 9.5, Color3.fromRGB(70, 40, 60))
+	surfaceText(acuSign, Enum.NormalId.Back, "침 술 실", Color3.fromRGB(255, 220, 240))
+	block(acu, "AcuSignBar", Vector3.new(0.3, 3, 0.3), ac.X - 3.5, f + 10.8, ac.Z + 9.5, WOOD_DARK, Enum.Material.Wood)
+	block(acu, "AcuSignBar", Vector3.new(0.3, 3, 0.3), ac.X + 3.5, f + 10.8, ac.Z + 9.5, WOOD_DARK, Enum.Material.Wood)
+	-- 은은한 분홍 조명
+	local glow = part(acu, {
+		Name = "AcuGlow",
+		Size = Vector3.new(1.2, 0.3, 1.2),
+		Position = Vector3.new(ac.X, f + 12.5, ac.Z),
+		Color = Color3.fromRGB(255, 190, 220),
+		Material = Enum.Material.Neon,
+	})
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(255, 190, 220)
+	light.Range = 16
+	light.Brightness = 1.2
+	light.Parent = glow
+	-- 탁자 위 침 통
+	local tray = part(acu, {
+		Name = "NeedleTray",
+		Size = Vector3.new(1.6, 0.2, 1),
+		Position = Vector3.new(ac.X - L.bedSize.X / 2 - 2, f + 3.4, ac.Z - 0.5),
+		Color = Color3.fromRGB(200, 204, 210),
+		Material = Enum.Material.Metal,
+	})
+	for k = -2, 2 do
+		part(acu, {
+			Name = "Needle",
+			Size = Vector3.new(0.05, 0.05, 0.8),
+			Position = tray.Position + Vector3.new(k * 0.25, 0.15, 0),
+			Color = Color3.fromRGB(230, 230, 236),
+			Material = Enum.Material.Metal,
+		})
+	end
+	bed3.Mattress.CallPrompt.ObjectText = "침술실"
+
 	-- 칸막이 (진료 공간)
 	block(interior, "Partition", Vector3.new(0.4, 7, 12), 4, f, -30, Color3.fromRGB(240, 236, 226))
 
@@ -3185,6 +3382,13 @@ function PatientFactory.build()
 			model.Parent = folder
 		end
 	end
+	-- 미용침 손님 (Patient101~)
+	for _, data in ipairs(Config.AcuPatients) do
+		local model = makePatient(data.index, data)
+		if model then
+			model.Parent = folder
+		end
+	end
 	folder:SetAttribute("Count", #folder:GetChildren())
 	folder.Parent = ReplicatedStorage
 	return folder
@@ -3194,7 +3398,7 @@ return PatientFactory
 ]]></ProtectedString></Properties></Item>
 </Item>
 </Item>
-<Item class="StarterPlayer" referent="RBX00000021"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX00000020"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX0000001F"><Properties><string name="Name">Client</string></Properties><Item class="ModuleScript" referent="RBX0000000A"><Properties><string name="Name">CamCtl</string><ProtectedString name="Source"><![CDATA[-- 진찰/교정 때 쓰는 고정 카메라 + 흔들림
+<Item class="StarterPlayer" referent="RBX00000022"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX00000021"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX00000020"><Properties><string name="Name">Client</string></Properties><Item class="ModuleScript" referent="RBX0000000A"><Properties><string name="Name">CamCtl</string><ProtectedString name="Source"><![CDATA[-- 진찰/교정 때 쓰는 고정 카메라 + 흔들림
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -4108,6 +4312,9 @@ local entries = {} -- ["i:b"] = { ctl, cust, L, taken, lying }
 local function mattressOf(i, b)
 	local folder = workspace:FindFirstChild("Clinic" .. i)
 	local interior = folder and folder:FindFirstChild("Interior")
+	if interior and b == Config.ACU_BED then
+		interior = interior:FindFirstChild("AcuRoom")
+	end
 	local bed = interior and interior:FindFirstChild(b == 1 and "TreatmentBed" or ("TreatmentBed" .. b))
 	return bed and bed:FindFirstChild("Mattress")
 end
@@ -4170,7 +4377,7 @@ end
 
 local function step()
 	for i = 1, Config.CLINIC_COUNT do
-		for b = 1, 2 do
+		for b = 1, Config.BED_COUNT do
 			local key = i .. ":" .. b
 			local m = mattressOf(i, b)
 			local cust = m and m:GetAttribute("Customer") or 0
@@ -4997,6 +5204,7 @@ local FixMethods = {
 	swing = require(fixFolder:WaitForChild("Swing")), -- 어깨: 망치 내려치기
 	dial = require(fixFolder:WaitForChild("Dial")), -- 목: 목 돌리기 다이얼
 	beat = require(fixFolder:WaitForChild("Beat")), -- 발목: 리듬 링
+	needle = require(fixFolder:WaitForChild("Needle")), -- 침술실: 미용침
 }
 
 -- 기본 이동 조작 켜고 끄기
@@ -5039,7 +5247,7 @@ local function customerWaiting()
 	if not myClinic then
 		return false
 	end
-	for b = 1, 2 do
+	for b = 1, Config.BED_COUNT do
 		local m = Customers.mattressOf(myClinic, b)
 		if m and (m:GetAttribute("Customer") or 0) ~= 0 and not m:GetAttribute("Treating") then
 			return true
@@ -5157,7 +5365,12 @@ local function startExam(b)
 		return
 	end
 	Hud.fade(0, 0.35)
-	runSearch(patient)
+	if patient.data.beauty then
+		-- 미용침: 아픈 곳 찾기 없이 바로 시술
+		startFix(patient)
+	else
+		runSearch(patient)
+	end
 end
 
 setupExam = function(patient)
@@ -5166,6 +5379,9 @@ setupExam = function(patient)
 	char:PivotTo(L.doctorSpot)
 	patient:layOnBed()
 	local th0 = Config.TH0 * (1 + (math.random() * 2 - 1) * Config.TH0_RANDOM)
+	if patient.data.beauty then
+		th0 = 0
+	end
 	patient:setTheta(th0)
 	patient.shownTheta = th0
 	patient:updatePose(1)
@@ -5176,8 +5392,12 @@ setupExam = function(patient)
 	else
 		Hud.setQueue(examBed .. "번 침대 · " .. data.who)
 	end
-	Hud.setChip("STEP 1 · SEARCH WRONG POINT", Color3.fromRGB(150, 50, 40))
-	Hud.setHint("돋보기로 아픈 곳 찾기 · 가까울수록 빨개짐 · 찾으면 클릭")
+	if data.beauty then
+		Hud.setQueue("침술실 · " .. data.who)
+	else
+		Hud.setChip("STEP 1 · SEARCH WRONG POINT", Color3.fromRGB(150, 50, 40))
+		Hud.setHint("돋보기로 아픈 곳 찾기 · 가까울수록 빨개짐 · 찾으면 클릭")
+	end
 	-- 말풍선은 환자 머리 위를 따라다님
 	local head = patient.model:FindFirstChild("Head")
 	Hud.setBubbleAnchor(function()
@@ -5232,10 +5452,14 @@ startFix = function(patient)
 	local data = patient.data
 	local method = FixMethods[data.fix] or FixMethods.hold
 	local tech = Config.Techniques[data.fix]
-	Hud.setChip(
-		"STEP 2 · " .. (tech and tech.name or "교정") .. " · " .. data.part .. " · " .. (method.title or ""),
-		Color3.fromRGB(46, 110, 86)
-	)
+	if data.beauty then
+		Hud.setChip((tech and tech.name or "미용침") .. " · " .. data.part, Color3.fromRGB(150, 70, 120))
+	else
+		Hud.setChip(
+			"STEP 2 · " .. (tech and tech.name or "교정") .. " · " .. data.part .. " · " .. (method.title or ""),
+			Color3.fromRGB(46, 110, 86)
+		)
+	end
 	Hud.setHint(method.hint or "탭!")
 	Hud.showBubble(nil, data.ko, data.en)
 	-- 아픈 곳 가까이로 카메라 이동
@@ -5257,7 +5481,11 @@ startFix = function(patient)
 		stats = stats,
 		onFx = onFx,
 		onHurt = function()
-			Hud.showBubble(nil, "으아악! 살살 해주세요!", "Ouch! Gently, please!")
+			if data.beauty then
+				Hud.showBubble(nil, "아야, 따가워요!", "Ow, that stings!")
+			else
+				Hud.showBubble(nil, "으아악! 살살 해주세요!", "Ouch! Gently, please!")
+			end
 			task.delay(1, function()
 				if state == "fix" then
 					Hud.showBubble(nil, data.ko, data.en)
@@ -5301,7 +5529,10 @@ local function rankUpFx(res)
 	end
 	local r = Config.rankOf(player:GetAttribute("XP") or 0)
 	local rk = Config.Ranks[r]
-	local extra = rk.unlock and (" · " .. rk.unlock .. " (전용 침대 · 준비 중)") or ""
+	local extra = ""
+	if rk.unlock then
+		extra = rk.ready and (" · " .. rk.unlock .. " 배움 (침술실)") or (" · " .. rk.unlock .. " (준비 중)")
+	end
 	task.delay(0.6, function()
 		Sfx.play("chime", 1, 0.8)
 		Hud.flash(0.4, Color3.fromRGB(255, 226, 150))
@@ -5371,6 +5602,34 @@ showResult = function(patient)
 		})
 	end)
 	res = ok and res or nil
+
+	if data.beauty then
+		-- 미용침 손님: 일어나서 문으로 나감 (도감 없음)
+		pcall(function()
+			patient:standFacing(L.standSpot, L.door)
+			local door = L.door
+			patient:walkPath({ Vector3.new(door.X, door.Y, door.Z - 4), door, door + Vector3.new(0, 0, 8) }, 9, function()
+				patient:destroy()
+			end)
+		end)
+		task.delay(20, function()
+			patient:destroy()
+		end)
+		rankUpFx(res)
+		Hud.card({
+			kick = "미용침 끝",
+			text = "“" .. data.done .. "”",
+			stat = "정확 " .. stats.perfect .. " · 얕음 " .. stats.soft .. " · 따끔 " .. stats.hurt .. payText(res),
+			button = "진료실로",
+			onClick = function()
+				Hud.fade(1, 0.25)
+				CamCtl.exit()
+				enterClinic()
+				Hud.fade(0, 0.25)
+			end,
+		})
+		return
+	end
 
 	-- 환자가 미니어처가 되어 도감(책)으로 빨려 들어감
 	local keys, names = collectedKeys()
@@ -5466,7 +5725,7 @@ task.spawn(function()
 				and PatientMode.isInjured()
 				and not occupied
 				and not f:GetAttribute("Busy")
-			for b = 1, 2 do
+			for b = 1, Config.BED_COUNT do
 				local call, m = bedPrompt(i, b)
 				if call then
 					-- 침대 버튼은 처음 보일 때 한 번만 연결 (2번 침대는 나중에 생김)
@@ -5482,7 +5741,8 @@ task.spawn(function()
 					local waiting = (m:GetAttribute("Customer") or 0) ~= 0 and not m:GetAttribute("Treating")
 					local playerWaiting = b == 1 and occupantWaiting()
 					call.Enabled = mine and state == "clinic" and (waiting or playerWaiting)
-					call.ActionText = playerWaiting and "다친 환자 진찰" or "손님 진찰"
+					call.ActionText = playerWaiting and "다친 환자 진찰"
+						or (b == Config.ACU_BED and "미용침 시술" or "손님 진찰")
 				end
 			end
 		end
@@ -5544,7 +5804,7 @@ task.spawn(function()
 				Hud.setHint(tostring(a))
 			end
 		elseif kind == "CustomerArrived" then
-			local p = Config.Patients[b]
+			local p = Config.patientData(b)
 			Sfx.play("tap", 0.8, 1.3)
 			Hud.popText("🔔 손님 도착 · " .. (p and p.part or ""), mid + Vector2.new(0, -120), Color3.fromRGB(255, 226, 150), 28)
 			if state == "clinic" then
@@ -5717,7 +5977,7 @@ function PatientCtl.spawn(index, layout)
 	local self = setmetatable({}, PatientCtl)
 	self.L = layout
 	self.index = index
-	self.data = Config.Patients[index]
+	self.data = Config.patientData(index)
 	self.model = model
 	self.root = root
 	self.humanoid = hum
@@ -7579,7 +7839,7 @@ end
 
 return Util
 ]]></ProtectedString></Properties></Item>
-<Item class="Folder" referent="RBX0000001E"><Properties><string name="Name">fix</string></Properties><Item class="ModuleScript" referent="RBX00000018"><Properties><string name="Name">Beat</string><ProtectedString name="Source"><![CDATA[-- 발목: 리듬 링 — 발목 위로 줄어드는 링이 가운데 원과 딱 겹칠 때 탭! (리듬게임처럼 연속으로)
+<Item class="Folder" referent="RBX0000001F"><Properties><string name="Name">fix</string></Properties><Item class="ModuleScript" referent="RBX00000018"><Properties><string name="Name">Beat</string><ProtectedString name="Source"><![CDATA[-- 발목: 리듬 링 — 발목 위로 줄어드는 링이 가운데 원과 딱 겹칠 때 탭! (리듬게임처럼 연속으로)
 -- 너무 일찍 = 스윽, 지나가 버리면 = 놓침
 
 local Util = require(script.Parent.Parent:WaitForChild("Util"))
@@ -8356,7 +8616,402 @@ end
 
 return Hold
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX0000001C"><Properties><string name="Name">Reflex</string><ProtectedString name="Source"><![CDATA[-- 무릎: 반사망치 바 — 가로 바 위를 왔다 갔다 하는 망치를 정중앙에서 탭!
+<Item class="ModuleScript" referent="RBX0000001C"><Properties><string name="Name">Needle</string><ProtectedString name="Source"><![CDATA[-- 침술실: 미용침 — 얼굴 경혈에 침 놓기
+-- 반짝이는 경혈을 꾹 누르면 침이 들어감 → 깊이 게이지 초록 칸에서 떼기
+-- 초록 = 정확 / 덜 들어감 = 얕음(그대로 둠) / 너무 깊음 = 따끔(다시)
+-- 침을 다 놓으면 잠깐 두었다가 하나씩 뽑고 끝
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local Util = require(script.Parent.Parent:WaitForChild("Util"))
+local Sfx = require(script.Parent.Parent:WaitForChild("Sfx"))
+local Common = require(script.Parent:WaitForChild("Common"))
+local new = Util.new
+
+local Needle = {}
+Needle.title = "침 놓기"
+Needle.hint = "반짝이는 경혈을 꾹 · 초록 칸에서 떼기"
+
+local PINK = Color3.fromRGB(255, 150, 200)
+local GOLD = Color3.fromRGB(230, 190, 90)
+local STEEL = Color3.fromRGB(226, 228, 234)
+local GAUGE_H = 130
+local HIT_RADIUS = 46 -- 경혈 누르기 허용 범위(px)
+local SHAFT = 0.9 -- 침 길이(stud)
+local MAX_IN = 0.32 -- 끝까지 들어갔을 때 깊이(stud)
+
+local function isPress(input)
+	return input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch
+end
+
+local function pointerOf(input)
+	if input.UserInputType == Enum.UserInputType.Touch then
+		local inset = GuiService:GetGuiInset()
+		return Vector2.new(input.Position.X, input.Position.Y) + inset
+	end
+	return UserInputService:GetMouseLocation()
+end
+
+-- 경혈의 얼굴 위 위치 (머리 기준). 앞면 = 머리의 -Z
+local function pointWorld(head, ap)
+	local s = head.Size
+	local k = math.sqrt(math.max(0.2, 1 - (ap.x * 0.75) ^ 2 - (ap.y * 0.45) ^ 2))
+	local localPos = Vector3.new(ap.x * s.X * 0.42, ap.y * s.Y * 0.4, -s.Z * 0.5 * k)
+	return head.CFrame:PointToWorldSpace(localPos)
+end
+
+local function makeNeedle(folder)
+	local shaft = new("Part", {
+		Name = "NeedleShaft",
+		Anchored = true,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		CastShadow = false,
+		Size = Vector3.new(0.035, 0.035, SHAFT),
+		Color = STEEL,
+		Material = Enum.Material.Metal,
+		Reflectance = 0.3,
+		Parent = folder,
+	})
+	local handle = new("Part", {
+		Name = "NeedleHandle",
+		Anchored = true,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		CastShadow = false,
+		Size = Vector3.new(0.09, 0.09, 0.28),
+		Color = GOLD,
+		Material = Enum.Material.Metal,
+		Parent = folder,
+	})
+	return { shaft = shaft, handle = handle }
+end
+
+-- 침 위치: tip(피부 위 경혈), n(얼굴 바깥 방향), ins(들어간 깊이, 음수면 아직 위)
+local function placeNeedle(nd, tip, n, ins, spin)
+	local base = tip + n * (SHAFT * 0.5 - ins)
+	local rot = CFrame.Angles(0, 0, spin or 0)
+	nd.shaft.CFrame = CFrame.lookAt(base, base + n) * rot
+	local top = tip + n * (SHAFT - ins + 0.14)
+	nd.handle.CFrame = CFrame.lookAt(top, top + n) * rot
+end
+
+function Needle.run(ctx)
+	local fx = Common.new(ctx)
+	local patient = ctx.patient
+	local stats = ctx.stats
+	local hud = ctx.hud
+	local head = patient.model:FindFirstChild("Head")
+	local data = patient.data
+	local keys = data.points or { "indang" }
+
+	-- 얼굴 정면 위에서 내려다보는 카메라 (머리 위쪽이 화면 위)
+	if head then
+		local n = head.CFrame.LookVector
+		local camPos = head.Position + n * 4.6 - head.CFrame.UpVector * 0.4
+		ctx.cam.moveTo(CFrame.lookAt(camPos, head.Position, head.CFrame.UpVector), 0.8)
+	end
+
+	local folder = Instance.new("Folder")
+	folder.Name = "Needles"
+	folder.Parent = workspace
+	fx:track(function()
+		folder:Destroy()
+	end)
+
+	local layer = hud.fxLayer()
+	-- 경혈 점들 (다음 차례는 반짝이는 링)
+	local dots = {}
+	for k, key in ipairs(keys) do
+		dots[k] = fx:track(new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.fromOffset(10, 10),
+			BackgroundColor3 = PINK,
+			BackgroundTransparency = 0.35,
+			ZIndex = 11,
+			Parent = layer,
+		}, { Util.round(), Util.stroke(Color3.new(1, 1, 1), 1.5, 0.2) }))
+	end
+	local ring = fx:track(new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(44, 44),
+		BackgroundTransparency = 1,
+		ZIndex = 12,
+		Parent = layer,
+	}, { Util.round(), Util.stroke(PINK, 3, 0) }))
+	local ringStroke = ring:FindFirstChildOfClass("UIStroke")
+	local nameLabel = fx:track(new("TextLabel", {
+		AnchorPoint = Vector2.new(0.5, 1),
+		Size = UDim2.fromOffset(120, 24),
+		BackgroundTransparency = 1,
+		Font = Enum.Font.GothamBold,
+		TextSize = 18,
+		TextColor3 = Color3.new(1, 1, 1),
+		TextStrokeTransparency = 0.4,
+		ZIndex = 13,
+		Parent = layer,
+	}))
+	-- 깊이 게이지 (아래로 채워짐, 초록 칸 = 알맞은 깊이)
+	local gauge = fx:track(Common.panel(layer, {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Size = UDim2.fromOffset(30, GAUGE_H + 12),
+		Transparency = 0.15,
+	}))
+	local track = new("Frame", {
+		Position = UDim2.fromOffset(9, 6),
+		Size = UDim2.fromOffset(12, GAUGE_H),
+		BackgroundColor3 = Color3.fromRGB(230, 224, 214),
+		ZIndex = 11,
+		Parent = gauge,
+	}, { Util.corner(6) })
+	local band = new("Frame", {
+		BackgroundColor3 = Common.GREEN,
+		BackgroundTransparency = 0.15,
+		BorderSizePixel = 0,
+		Size = UDim2.new(1, 0, 0, 10),
+		ZIndex = 12,
+		Parent = track,
+	})
+	local fill = new("Frame", {
+		BackgroundColor3 = STEEL,
+		BackgroundTransparency = 0.1,
+		BorderSizePixel = 0,
+		Size = UDim2.new(1, 0, 0, 0),
+		ZIndex = 13,
+		Parent = track,
+	}, { Util.corner(6) })
+
+	local cur = 1 -- 지금 놓을 경혈
+	local placed = {} -- 꽂힌 침들 { nd, tip, n, ins }
+	local pushing = false
+	local depth = 0
+	local tickT = 0
+	local active = nil -- 지금 들어가는 침
+	local t0 = 0
+
+	local function apOf(k)
+		return Config.Acupoints[keys[k]] or Config.Acupoints.indang
+	end
+
+	local function status()
+		hud.setStatus(
+			string.format("침 %d/%d  ·  정확 %d", math.min(cur - 1, #keys), #keys, stats.perfect),
+			Color3.fromRGB(255, 210, 230)
+		)
+	end
+	status()
+
+	local function screenOf(world)
+		local p = workspace.CurrentCamera:WorldToViewportPoint(world)
+		return Vector2.new(p.X, p.Y)
+	end
+
+	local function tipAndNormal(k)
+		if not head then
+			return patient:painPosition(), Vector3.new(0, 1, 0)
+		end
+		local ap = apOf(k)
+		local tip = pointWorld(head, ap)
+		-- 바깥 방향: 머리 중심에서 경혈 쪽 + 정면을 섞음 (옆얼굴은 비스듬히)
+		local out = (tip - head.Position).Unit:Lerp(head.CFrame.LookVector, 0.5).Unit
+		return tip, out
+	end
+
+	local function textAt(k)
+		local tip = tipAndNormal(k)
+		return screenOf(tip) + Vector2.new(0, -70)
+	end
+
+	-- 다 놓았으면: 잠깐 두었다가(빙글) 하나씩 뽑기
+	local function finish()
+		fx.locked = true
+		for _, g in ipairs(fx.guis) do
+			if g:IsA("GuiObject") then
+				g.Visible = false
+			end
+		end
+		hud.setHint(nil)
+		local center = head and head.Position or patient:painPosition()
+		hud.popText("침 놓기 끝", screenOf(center) + Vector2.new(0, -120), PINK, 34)
+		task.spawn(function()
+			local spinT = 0
+			while spinT < 1.6 do
+				local dt = task.wait()
+				spinT = spinT + dt
+				for _, p in ipairs(placed) do
+					placeNeedle(p.nd, p.tip, p.n, p.ins, spinT * 6)
+				end
+			end
+			for k, p in ipairs(placed) do
+				Sfx.play("tap", 0.35, 2 + k * 0.05)
+				p.nd.shaft:Destroy()
+				p.nd.handle:Destroy()
+				task.wait(0.12)
+			end
+			Common.burst(center + Vector3.new(0, 0.3, 0), Color3.fromRGB(255, 220, 240), 30)
+			Sfx.play("chime", 0.8, 1.25)
+			hud.flash(0.3, Color3.fromRGB(255, 220, 240))
+			task.wait(1)
+			fx:cleanup()
+			ctx.onDone()
+		end)
+	end
+
+	local function removeActive()
+		if active then
+			active.shaft:Destroy()
+			active.handle:Destroy()
+			active = nil
+		end
+	end
+
+	local function judge()
+		pushing = false
+		local ap = apOf(cur)
+		local lo, hi = ap.depth[1], ap.depth[2]
+		local tip, n = tipAndNormal(cur)
+		local at = textAt(cur)
+		local d = depth
+		depth = 0
+		if d < lo * 0.5 then
+			removeActive()
+			Sfx.play("tap", 0.25, 1.6)
+			hud.popText("안 들어감", at, Color3.fromRGB(207, 216, 224), 24)
+			return
+		end
+		if d > hi then
+			-- 너무 깊음: 따끔, 침 빼고 다시
+			removeActive()
+			stats.hurt = stats.hurt + 1
+			Sfx.play("hurt", 0.7, 1.15)
+			ctx.cam.shake(0.5)
+			hud.flash(0.3, Color3.fromRGB(255, 60, 50))
+			hud.popText("따끔!", at, Color3.fromRGB(255, 122, 106), 38)
+			patient:flinch()
+			if ctx.onHurt then
+				ctx.onHurt()
+			end
+			if ctx.onFx then
+				pcall(ctx.onFx, "hurt", nil, 0)
+			end
+			status()
+			return
+		end
+		local ins = d * MAX_IN
+		table.insert(placed, { nd = active, tip = tip, n = n, ins = ins })
+		active = nil
+		if d >= lo then
+			stats.perfect = stats.perfect + 1
+			Sfx.play("tap", 0.6, 2.3)
+			Sfx.play("chime", 0.45, 1.3 + cur * 0.06)
+			hud.popText("정확! " .. ap.name, at, Common.GREEN, 32)
+			Common.burst(tip + n * 0.1, Color3.fromRGB(255, 220, 240), 12)
+		else
+			stats.soft = stats.soft + 1
+			Sfx.play("tap", 0.4, 1.8)
+			hud.popText("얕음", at, Common.YELLOW, 28)
+		end
+		dots[cur].Visible = false
+		cur = cur + 1
+		status()
+		if cur > #keys then
+			finish()
+		end
+	end
+
+	-- 누르기: 다음 경혈 근처면 침 들어가기 시작
+	fx:track(UserInputService.InputBegan:Connect(function(input, processed)
+		if processed or fx.locked or pushing or not isPress(input) or cur > #keys then
+			return
+		end
+		local tip = tipAndNormal(cur)
+		local dist = (pointerOf(input) - screenOf(tip)).Magnitude
+		if dist > HIT_RADIUS then
+			hud.popText("경혈 아님", pointerOf(input) + Vector2.new(0, -30), Color3.fromRGB(220, 220, 230), 20)
+			Sfx.play("tap", 0.15, 0.8)
+			return
+		end
+		pushing = true
+		depth = 0
+		tickT = 0
+		removeActive()
+		active = makeNeedle(folder)
+	end))
+	fx:track(UserInputService.InputEnded:Connect(function(input)
+		if pushing and isPress(input) then
+			judge()
+		end
+	end))
+
+	fx:onRender(function(dt)
+		t0 = t0 + dt
+		if cur > #keys then
+			return
+		end
+		-- 꽂힌 침은 얼굴을 따라감 (손님이 숨 쉬어도)
+		for _, p in ipairs(placed) do
+			placeNeedle(p.nd, p.tip, p.n, p.ins, 0)
+		end
+		for k = 1, #keys do
+			if dots[k].Visible then
+				local s = screenOf((tipAndNormal(k)))
+				dots[k].Position = UDim2.fromOffset(s.X, s.Y)
+			end
+		end
+		local ap = apOf(cur)
+		local tip, n = tipAndNormal(cur)
+		local s = screenOf(tip)
+		local pulse = 1 + math.sin(t0 * 6) * 0.15
+		local size = 40 * pulse
+		ring.Position = UDim2.fromOffset(s.X, s.Y)
+		ring.Size = UDim2.fromOffset(size, size)
+		nameLabel.Position = UDim2.fromOffset(s.X, s.Y - 26)
+		nameLabel.Text = ap.name
+		gauge.Position = UDim2.fromOffset(s.X + 60, s.Y)
+		local lo, hi = ap.depth[1], ap.depth[2]
+		band.Position = UDim2.new(0, 0, lo, 0)
+		band.Size = UDim2.new(1, 0, hi - lo, 0)
+
+		if pushing then
+			depth = depth + dt * (0.32 + 0.42 * depth)
+			-- 사각사각: 깊을수록 빨라짐
+			tickT = tickT - dt
+			if tickT <= 0 then
+				Sfx.play("tap", 0.08 + depth * 0.15, 2.4 + depth)
+				tickT = 0.22 - 0.15 * depth
+			end
+			if depth >= 1 then
+				depth = 1
+				judge()
+				return
+			end
+		end
+		fill.Size = UDim2.new(1, 0, depth, 0)
+		local col = STEEL
+		if depth > hi then
+			col = Common.RED
+		elseif depth >= lo then
+			col = Common.GREEN
+		end
+		fill.BackgroundColor3 = col
+		ringStroke.Color = pushing and col or PINK
+		if active then
+			-- 처음엔 피부 위에서 내려오다가 깊이만큼 들어감
+			local ins = pushing and (depth * MAX_IN) or 0
+			placeNeedle(active, tip, n, ins, 0)
+		end
+	end)
+end
+
+return Needle
+]]></ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX0000001D"><Properties><string name="Name">Reflex</string><ProtectedString name="Source"><![CDATA[-- 무릎: 반사망치 바 — 가로 바 위를 왔다 갔다 하는 망치를 정중앙에서 탭!
 -- 완벽할수록 망치가 빨라짐
 
 local Util = require(script.Parent.Parent:WaitForChild("Util"))
@@ -8481,7 +9136,7 @@ end
 
 return Reflex
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX0000001D"><Properties><string name="Name">Swing</string><ProtectedString name="Source"><![CDATA[-- 어깨: 망치 내려치기 — 뼈 그림 위로 망치가 휘둘러 내려올 때, 뼈에 "딱" 닿는 순간 탭!
+<Item class="ModuleScript" referent="RBX0000001E"><Properties><string name="Name">Swing</string><ProtectedString name="Source"><![CDATA[-- 어깨: 망치 내려치기 — 뼈 그림 위로 망치가 휘둘러 내려올 때, 뼈에 "딱" 닿는 순간 탭!
 -- 너무 빨리 = 스윽(헛스윙), 너무 늦게 = 뼈를 세게 때려서 아야
 
 local Util = require(script.Parent.Parent:WaitForChild("Util"))

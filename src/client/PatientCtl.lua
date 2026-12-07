@@ -76,7 +76,7 @@ function PatientCtl.spawn(index, layout)
 	local self = setmetatable({}, PatientCtl)
 	self.L = layout
 	self.index = index
-	self.data = Config.Patients[index]
+	self.data = Config.patientData(index)
 	self.model = model
 	self.root = root
 	self.humanoid = hum

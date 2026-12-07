@@ -220,6 +220,117 @@ function Config.soundsForPatient(p)
 	return list
 end
 
+----------------------------------------------------------------
+-- 미용침 손님 (침술실 전용, 손님 번호 = 100 + n)
+-- 경혈 위치: 얼굴 기준 x(좌우 -1~1), y(아래 -1 ~ 위 1). depth = 초록 칸 (0~1)
+----------------------------------------------------------------
+Config.ACU_BASE = 100
+Config.Acupoints = {
+	indang = { name = "인당", x = 0, y = 0.28, depth = { 0.25, 0.45 } },
+	yangbaekL = { name = "양백", x = -0.38, y = 0.55, depth = { 0.22, 0.4 } },
+	yangbaekR = { name = "양백", x = 0.38, y = 0.55, depth = { 0.22, 0.4 } },
+	chanjukL = { name = "찬죽", x = -0.2, y = 0.32, depth = { 0.25, 0.42 } },
+	chanjukR = { name = "찬죽", x = 0.2, y = 0.32, depth = { 0.25, 0.42 } },
+	taeyangL = { name = "태양", x = -0.82, y = 0.28, depth = { 0.35, 0.55 } },
+	taeyangR = { name = "태양", x = 0.82, y = 0.28, depth = { 0.35, 0.55 } },
+	sabaekL = { name = "사백", x = -0.34, y = -0.05, depth = { 0.3, 0.48 } },
+	sabaekR = { name = "사백", x = 0.34, y = -0.05, depth = { 0.3, 0.48 } },
+	younghyangL = { name = "영향", x = -0.26, y = -0.28, depth = { 0.4, 0.6 } },
+	younghyangR = { name = "영향", x = 0.26, y = -0.28, depth = { 0.4, 0.6 } },
+	jichangL = { name = "지창", x = -0.32, y = -0.52, depth = { 0.45, 0.65 } },
+	jichangR = { name = "지창", x = 0.32, y = -0.52, depth = { 0.45, 0.65 } },
+	hyeopgeoL = { name = "협거", x = -0.72, y = -0.55, depth = { 0.55, 0.75 } },
+	hyeopgeoR = { name = "협거", x = 0.72, y = -0.55, depth = { 0.55, 0.75 } },
+	seungjang = { name = "승장", x = 0, y = -0.78, depth = { 0.45, 0.62 } },
+}
+
+local HEAD_JOINT = { part = "Head", attachment = "NeckRigAttachment", motor = "Neck", axis = "Y" }
+Config.AcuPatients = {
+	{
+		id = "acu_forehead",
+		who = "거울 자주 보는 아주머니",
+		ko = "이마 주름이 자꾸 신경 쓰여요.",
+		en = "My forehead wrinkles bother me.",
+		part = "이마 · Forehead",
+		done = "어머, 이마가 맨질맨질해요!",
+		skin = rgb("#f0c8a8"),
+		shirt = rgb("#c86a8a"),
+		pants = rgb("#4a3e52"),
+		hair = rgb("#5a3424"),
+		points = { "indang", "yangbaekL", "yangbaekR", "chanjukL", "chanjukR" },
+	},
+	{
+		id = "acu_puffy",
+		who = "아침마다 붓는 회사원",
+		ko = "아침마다 얼굴이 퉁퉁 부어요.",
+		en = "My face gets puffy every morning.",
+		part = "볼 · Cheeks",
+		done = "얼굴이 한결 가벼워요!",
+		skin = rgb("#e8b896"),
+		shirt = rgb("#7d8fa8"),
+		pants = rgb("#2f3440"),
+		hair = rgb("#1e1a18"),
+		points = { "sabaekL", "sabaekR", "younghyangL", "younghyangR", "jichangL", "jichangR" },
+	},
+	{
+		id = "acu_darkcircle",
+		who = "밤샘 게이머",
+		ko = "다크서클이 턱까지 내려왔어요.",
+		en = "My dark circles reach my chin.",
+		part = "눈가 · Eyes",
+		done = "눈이 번쩍 떠져요!",
+		skin = rgb("#dcb08e"),
+		shirt = rgb("#3c3c48"),
+		pants = rgb("#262a30"),
+		hair = rgb("#2a2a34"),
+		points = { "chanjukL", "chanjukR", "taeyangL", "taeyangR", "sabaekL", "sabaekR" },
+	},
+	{
+		id = "acu_jaw",
+		who = "결혼식 앞둔 신랑",
+		ko = "사진 찍기 전에 턱선 좀 살려 주세요.",
+		en = "Sharpen my jawline before the photos.",
+		part = "턱선 · Jawline",
+		done = "사진 잘 나오겠는데요?",
+		skin = rgb("#e4b48e"),
+		shirt = rgb("#f4f4f0"),
+		pants = rgb("#22242c"),
+		hair = rgb("#191512"),
+		points = { "hyeopgeoL", "hyeopgeoR", "jichangL", "jichangR", "seungjang" },
+	},
+	{
+		id = "acu_idol",
+		who = "오디션 앞둔 연습생",
+		ko = "내일 오디션이에요. 얼굴 좀 살려 주세요!",
+		en = "Audition tomorrow. Save my face!",
+		part = "얼굴 전체 · Face",
+		done = "이 얼굴이면 붙겠어요!",
+		skin = rgb("#f4d2b8"),
+		shirt = rgb("#ffb0c8"),
+		pants = rgb("#5c6cb0"),
+		hair = rgb("#e8d070"),
+		points = { "indang", "taeyangL", "taeyangR", "younghyangL", "younghyangR", "hyeopgeoL", "hyeopgeoR" },
+	},
+}
+for k, p in ipairs(Config.AcuPatients) do
+	p.index = Config.ACU_BASE + k
+	p.fix = "needle"
+	p.beauty = true
+	p.joint = HEAD_JOINT
+	p.bones = {}
+end
+
+-- 손님 번호 → 데이터 (1~5 골절 손님, 101~ 미용침 손님)
+function Config.patientData(index)
+	if type(index) ~= "number" then
+		return nil
+	end
+	if index > Config.ACU_BASE then
+		return Config.AcuPatients[index - Config.ACU_BASE]
+	end
+	return Config.Patients[index]
+end
+
 Config.PatientById = {}
 for i, p in ipairs(Config.Patients) do
 	p.index = i
@@ -472,10 +583,21 @@ Config.CUSTOMER_GAP_MIN = 20 -- 다음 손님까지 (초, 랜덤)
 Config.CUSTOMER_GAP_MAX = 35
 Config.CUSTOMER_FIRST = 5 -- 문 연 직후 첫 손님
 
--- 침대 b 번 배치 (2번 침대는 1번보다 +z 12)
+Config.BED_COUNT = 3 -- 1 기본, 2 침대 추가, 3 침술실
+Config.ACU_BED = 3
+
+-- 침대 b 번이 1번 침대에서 얼마나 떨어졌나 (2번은 +z 12, 3번 침술실은 한의원 왼쪽 칸)
+function Config.bedOffset(b)
+	if b == Config.ACU_BED then
+		return Vector3.new(-34, 0, 3)
+	end
+	return Vector3.new(0, 0, ((b or 1) - 1) * 12)
+end
+
+-- 침대 b 번 배치
 function Config.bedLayout(clinicIndex, b)
 	local L = Config.clinicLayout(clinicIndex)
-	local d = Vector3.new(0, 0, (b - 1) * 12)
+	local d = Config.bedOffset(b)
 	L.bed = b
 	L.bedCenter = L.bedCenter + d
 	L.doctorSpot = L.doctorSpot + d
@@ -494,13 +616,15 @@ Config.Techniques = {
 	beat = { name = "부항", fee = 120 },
 	swing = { name = "추나요법", fee = 160 },
 	reflex = { name = "정골 교정", fee = 200 },
+	-- 미용 시술: 전용 침대 + 계급 필요 (rank = Config.Ranks 번호)
+	needle = { name = "미용침", fee = 260, rank = 2, beauty = true },
 }
 
 -- 의사 계급 (경험치 xp 기준). 기본 교정(위 5가지)은 실습생부터 전부 가능
 -- unlock: 상위 계급 미용 시술 (전용 침대 업그레이드 필요 · 준비 중)
 Config.Ranks = {
 	{ name = "실습생", xp = 0 },
-	{ name = "인턴", xp = 40, unlock = "미용침" },
+	{ name = "인턴", xp = 40, unlock = "미용침", ready = true },
 	{ name = "레지던트", xp = 120, unlock = "미용뜸" },
 	{ name = "전문의", xp = 250, unlock = "미용 부항" },
 	{ name = "명의", xp = 450, unlock = "미용 추나" },
@@ -517,12 +641,18 @@ function Config.rankOf(xp)
 end
 
 function Config.knowsTech(xp, tech)
-	-- 기본 의술은 계급 상관없이 가능
-	return Config.Techniques[tech] ~= nil
+	-- 기본 의술은 계급 상관없이 가능. 미용 시술만 계급 필요
+	local t = Config.Techniques[tech]
+	if not t then
+		return false
+	end
+	return Config.rankOf(xp) >= (t.rank or 1)
 end
 
 function Config.techRank(tech)
-	return 1, Config.Ranks[1]
+	local t = Config.Techniques[tech]
+	local r = t and t.rank or 1
+	return r, Config.Ranks[r]
 end
 
 -- 진료비/경험치. stats = {perfect, soft, hurt, wrong}
@@ -544,6 +674,7 @@ Config.Upgrades = {
 	{ id = "led", name = "LED 간판", price = 800, desc = "손님 30% 더 자주" },
 	{ id = "bed2", name = "침대 추가", price = 1500, desc = "손님 2명 동시에" },
 	{ id = "pharmacy", name = "2층 약국", price = 3000, desc = "진료비 +50%" },
+	{ id = "acu", name = "침술실", price = 2000, desc = "미용침 손님 · 인턴부터" },
 }
 -- 데코(보석 💎). slot 마다 하나 장착
 Config.Decor = {

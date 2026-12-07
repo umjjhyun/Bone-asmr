@@ -186,7 +186,7 @@ local function treatmentBed(parent, b)
 	local model = Instance.new("Model")
 	model.Name = b == 1 and "TreatmentBed" or ("TreatmentBed" .. b)
 	model.Parent = parent
-	local c, s = L.bedCenter + Vector3.new(0, 0, (b - 1) * 12), L.bedSize
+	local c, s = L.bedCenter + Config.bedOffset(b), L.bedSize
 	local f = L.floorY
 	-- 다리 4개
 	for _, sx in ipairs({ -1, 1 }) do
@@ -517,6 +517,50 @@ local function buildClinic(i)
 	for _, x in ipairs({ -11.4, 11.4 }) do
 		block(led, "LedBar", Vector3.new(0.35, 4.6, 0.3), x, 10.5, 11.9, Color3.fromRGB(255, 120, 200), Enum.Material.Neon)
 	end
+
+	-- 침술실 (업그레이드): 왼쪽 칸에 미용침 전용 침대
+	local acu = Instance.new("Model")
+	acu.Name = "AcuRoom"
+	acu.Parent = extras
+	local bed3 = treatmentBed(acu, Config.ACU_BED)
+	local ac = L.bedCenter + Config.bedOffset(Config.ACU_BED)
+	block(acu, "Partition", Vector3.new(0.4, 8, 20), ac.X + 12, f, ac.Z - 1, Color3.fromRGB(240, 236, 226))
+	-- 입구 위 간판
+	local acuSign = block(acu, "AcuSign", Vector3.new(8, 1.8, 0.4), ac.X, f + 9, ac.Z + 9.5, Color3.fromRGB(70, 40, 60))
+	surfaceText(acuSign, Enum.NormalId.Back, "침 술 실", Color3.fromRGB(255, 220, 240))
+	block(acu, "AcuSignBar", Vector3.new(0.3, 3, 0.3), ac.X - 3.5, f + 10.8, ac.Z + 9.5, WOOD_DARK, Enum.Material.Wood)
+	block(acu, "AcuSignBar", Vector3.new(0.3, 3, 0.3), ac.X + 3.5, f + 10.8, ac.Z + 9.5, WOOD_DARK, Enum.Material.Wood)
+	-- 은은한 분홍 조명
+	local glow = part(acu, {
+		Name = "AcuGlow",
+		Size = Vector3.new(1.2, 0.3, 1.2),
+		Position = Vector3.new(ac.X, f + 12.5, ac.Z),
+		Color = Color3.fromRGB(255, 190, 220),
+		Material = Enum.Material.Neon,
+	})
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(255, 190, 220)
+	light.Range = 16
+	light.Brightness = 1.2
+	light.Parent = glow
+	-- 탁자 위 침 통
+	local tray = part(acu, {
+		Name = "NeedleTray",
+		Size = Vector3.new(1.6, 0.2, 1),
+		Position = Vector3.new(ac.X - L.bedSize.X / 2 - 2, f + 3.4, ac.Z - 0.5),
+		Color = Color3.fromRGB(200, 204, 210),
+		Material = Enum.Material.Metal,
+	})
+	for k = -2, 2 do
+		part(acu, {
+			Name = "Needle",
+			Size = Vector3.new(0.05, 0.05, 0.8),
+			Position = tray.Position + Vector3.new(k * 0.25, 0.15, 0),
+			Color = Color3.fromRGB(230, 230, 236),
+			Material = Enum.Material.Metal,
+		})
+	end
+	bed3.Mattress.CallPrompt.ObjectText = "침술실"
 
 	-- 칸막이 (진료 공간)
 	block(interior, "Partition", Vector3.new(0.4, 7, 12), 4, f, -30, Color3.fromRGB(240, 236, 226))

@@ -311,6 +311,7 @@ for i, folder in ipairs(clinicFolders) do
 		beds = {
 			{ mattress = mattress, cust = 0, untilT = 0, nextT = 0, treating = false },
 			{ mattress = nil, cust = 0, untilT = 0, nextT = 0, treating = false },
+			{ mattress = nil, cust = 0, untilT = 0, nextT = 0, treating = false }, -- 3: 침술실
 		},
 	}
 	folder:SetAttribute("Doctor", "")
@@ -369,7 +370,7 @@ local function placeExtra(c, name, on)
 	local inside = c.folder.Interior:FindFirstChild(name) or c.folder:FindFirstChild(name)
 	local stored = store and store:FindFirstChild(name)
 	if on and stored then
-		stored.Parent = name == "TreatmentBed2" and c.folder.Interior or c.folder
+		stored.Parent = (name == "TreatmentBed2" or name == "AcuRoom") and c.folder.Interior or c.folder
 	elseif not on and inside and store then
 		inside.Parent = store
 	end
@@ -396,10 +397,16 @@ local function applyClinic(c)
 	placeExtra(c, "LED", upg.led == true)
 	placeExtra(c, "TreatmentBed2", upg.bed2 == true)
 	placeExtra(c, "Pharmacy", upg.pharmacy == true)
+	placeExtra(c, "AcuRoom", upg.acu == true)
 	local bed2 = c.folder.Interior:FindFirstChild("TreatmentBed2")
 	c.beds[2].mattress = bed2 and bed2:FindFirstChild("Mattress") or nil
-	if c.beds[2].mattress then
-		c.beds[2].mattress:SetAttribute("Clinic", c.index)
+	local acuRoom = c.folder.Interior:FindFirstChild("AcuRoom")
+	local bed3 = acuRoom and acuRoom:FindFirstChild("TreatmentBed3")
+	c.beds[3].mattress = bed3 and bed3:FindFirstChild("Mattress") or nil
+	for _, bed in ipairs(c.beds) do
+		if bed.mattress then
+			bed.mattress:SetAttribute("Clinic", c.index)
+		end
 	end
 	c.folder:SetAttribute("Beds", bed2 and 2 or 1)
 	local function pick(slot)
@@ -881,6 +888,15 @@ local function setBedAttrs(bed)
 end
 
 local function pickCustomer(c, b)
+	if b == Config.ACU_BED then
+		-- 침술실: 미용침 손님
+		local last = c.beds[b].lastCust
+		local k = math.random(1, #Config.AcuPatients)
+		if Config.ACU_BASE + k == last and #Config.AcuPatients > 1 then
+			k = k % #Config.AcuPatients + 1
+		end
+		return Config.ACU_BASE + k
+	end
 	local data = playerData[c.doctor]
 	local xp = data and data.xp or 0
 	local other = c.beds[3 - b].cust
@@ -918,9 +934,14 @@ task.spawn(function()
 		task.wait(0.25)
 		local now = workspace:GetServerTimeNow()
 		for _, c in ipairs(clinics) do
-			local nb = c.beds[2].mattress and 2 or 1
+			local dd = c.doctor and playerData[c.doctor]
 			for b, bed in ipairs(c.beds) do
-				if not c.doctor or b > nb then
+				-- 침술실은 미용침(인턴부터)을 배워야 손님이 옴
+				local locked = b == Config.ACU_BED and not Config.knowsTech(dd and dd.xp or 0, "needle")
+				if locked and bed.mattress and c.doctor and bed.cust == 0 then
+					local _, rk = Config.techRank("needle")
+					setTimer(bed, "미용침 · " .. rk.name .. "부터", Color3.fromRGB(255, 190, 220))
+				elseif not c.doctor or not bed.mattress then
 					if bed.cust ~= 0 then
 						bed.cust = 0
 						bed.treating = false
@@ -955,6 +976,7 @@ task.spawn(function()
 						end
 						if now >= bed.nextT then
 							bed.cust = pickCustomer(c, b)
+							bed.lastCust = bed.cust
 							bed.untilT = now + Config.CUSTOMER_WALK + Config.CUSTOMER_WAIT
 							if bed.mattress then
 								bed.mattress:SetAttribute("LastLeave", "")
@@ -1040,7 +1062,7 @@ customerDone.OnServerInvoke = function(player, b, stats)
 		hurt = count(stats.hurt, 30),
 		wrong = count(stats.wrong, 30),
 	}
-	local p = Config.Patients[bed.cust]
+	local p = Config.patientData(bed.cust)
 	local data = playerData[player]
 	local fee, xp, gems = Config.payFor(p.fix, st, data and data.upg.pharmacy)
 	if data then

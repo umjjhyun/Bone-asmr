@@ -60,7 +60,9 @@
 - 손님: OPEN 이면 침대마다 1명씩(쌓이지 않음). 서버 Main 의 루프가 Mattress 속성 Customer/Treating 관리, 침대 위 Timer 빌보드에 「다음 손님까지 0m32s」/「⏳ 40s」. 40초(CUSTOMER_WAIT) 안에 진찰 안 하면 화나서 감. 간격 20~35초(LED -30%)
 - 손님 NPC 는 각 클라이언트 src/client/Customers.lua 가 속성 보고 그림(문→침대 옆, 💢 나가기). 진찰하는 의사는 Customers.take 로 넘겨받음
 - 계급(Config.Ranks, xp): 실습생 → 인턴 → 레지던트 → 전문의 → 명의. 기본 골절 교정 5가지(지압/침술/부항/추나요법/정골 교정)는 전부 실습생부터 가능
-  - 상위 계급은 미용 시술(미용침, 미용뜸 등, Ranks[].unlock)용. 추나 침대가 아니라 업그레이드로 들이는 새 침대에서 할 예정 (아직 안 만듦)
+  - 상위 계급은 미용 시술(미용침, 미용뜸 등, Ranks[].unlock)용. 추나 침대가 아니라 업그레이드로 들이는 새 침대에서 함
+  - 침술실(업그레이드 acu 💰2000): 한의원 왼쪽 칸 3번 침대(Config.ACU_BED, bedOffset), ServerStorage.ClinicExtras 의 AcuRoom. 미용침(Techniques.needle, rank 2 = 인턴부터) 손님만 옴 = Config.AcuPatients(손님 번호 101~, Config.patientData). 아픈 곳 찾기 없이 src/client/fix/Needle.lua: 얼굴 경혈(Config.Acupoints) 꾹 눌러 침 넣고 깊이 게이지 초록 칸에서 떼기. 도감 없음, 끝나면 걸어 나감
+  - 미용뜸/미용 부항/미용 추나는 아직 이름만 (Ranks[].ready 없음 = 준비 중)
 - 돈 💰/보석 💎/xp: Config.payFor. 실수 0이면 💎+1, 승급 💎+10. 가게 src/client/Shop.lua + 서버 Remotes.Shop
 - 인테리어 가게(마을 왼쪽): 큰 공사 💰 LED 간판 / 침대 추가(2번 침대) / 2층 약국(진료비 +50%) — ServerStorage.ClinicExtras 에서 꺼내 붙임. 데코 💎 침대/약서랍장/칸막이/바닥 색·재질. Config.GemProducts 에 Developer Product id 넣으면 Robux 충전 버튼
 - 보험사(마을 오른쪽, 환자): 보험 등급(Config.Insurance) 가입 → 치료 끝날 때마다 보험금. 의심도(+30/회, 초당 -0.5) 100 넘으면 지급 거절. 위험 첫 발견 💰+40
