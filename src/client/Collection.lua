@@ -181,12 +181,12 @@ function Collection.setEnabled(on)
 end
 
 local function makeBook()
-	-- 모바일은 왼쪽 아래에 이동 조이스틱이 있어서 조금 위로
-	local touch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+		local touch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 	bookButton = new("TextButton", {
 		Name = "Book",
-		AnchorPoint = Vector2.new(0, 1),
-		Position = touch and UDim2.new(0, 24, 1, -230) or UDim2.new(0, 24, 1, -24),
+		-- 모바일: 왼쪽 위 칩(y 64~98) 바로 아래 (아래쪽은 이동 조이스틱 자리)
+		AnchorPoint = touch and Vector2.new(0, 0) or Vector2.new(0, 1),
+		Position = touch and UDim2.new(0, 16, 0, 110) or UDim2.new(0, 24, 1, -24),
 		Size = UDim2.fromOffset(74, 90),
 		BackgroundColor3 = COVER,
 		Text = "",
