@@ -253,7 +253,7 @@ for i, folder in ipairs(clinicFolders) do
 	mattress:SetAttribute("Clinic", i)
 end
 
-local injuries = {} -- [player] = { hazard, motor, c0, immuneUntil }
+local injuries = {} -- [player] = { hazard }
 local immune = {} -- [player] = os.clock() 까지 다치지 않음
 
 local function getData(player)
@@ -271,23 +271,6 @@ local function setBoard(c)
 	end
 end
 
-local function findMotor(char, j)
-	local part = char:FindFirstChild(j.part)
-	if part then
-		for _, c in ipairs(part:GetChildren()) do
-			if c:IsA("Motor6D") and c.Name == j.motor then
-				return c
-			end
-		end
-	end
-	for _, d in ipairs(char:GetDescendants()) do
-		if d:IsA("Motor6D") and d.Name == j.motor then
-			return d
-		end
-	end
-	return nil
-end
-
 local function humanoidOf(player)
 	local char = player.Character
 	return char and char:FindFirstChildOfClass("Humanoid"), char
@@ -300,17 +283,11 @@ local function injure(player, hazardId)
 	if not h or not hum or injuries[player] then
 		return
 	end
-	local j = Config.Joints[h.joint]
-	local motor = findMotor(char, j)
-	local info = { hazard = hazardId, motor = motor }
-	if motor then
-		info.c0 = motor.C0
-		pcall(function()
-			motor:SetAttribute("OrigC0", info.c0)
-			motor.C0 = info.c0 * Config.twist(j.axis, Config.TH0)
-		end)
-	end
+	-- 관절 꺾기는 모든 클라이언트의 InjuryPose.lua 가 Injury/InjuryTheta 속성을 보고 그림
+	-- (새 아바타 관절은 C0 를 못 바꾸는 경우가 있어서 애니메이션 위에 Transform 으로 덧씌움)
+	local info = { hazard = hazardId }
 	injuries[player] = info
+	player:SetAttribute("InjuryTheta", Config.TH0)
 	hum.WalkSpeed = 8
 	pcall(function()
 		hum.UseJumpPower = false
@@ -337,13 +314,8 @@ local function heal(player)
 	local info = injuries[player]
 	injuries[player] = nil
 	player:SetAttribute("Injury", nil)
+	player:SetAttribute("InjuryTheta", nil)
 	immune[player] = os.clock() + 4
-	if info and info.motor and info.motor.Parent and info.c0 then
-		pcall(function()
-			info.motor.C0 = info.c0
-			info.motor:SetAttribute("OrigC0", nil)
-		end)
-	end
 	local hum = humanoidOf(player)
 	if hum then
 		hum.WalkSpeed = 16
@@ -639,6 +611,8 @@ treatFx.OnServerEvent:Connect(function(player, q, key, theta)
 		end
 	end
 	theta = type(theta) == "number" and math.clamp(theta, 0, 60) or 0
+	-- 다른 사람 화면에서도 관절이 점점 펴지도록
+	c.occupant:SetAttribute("InjuryTheta", theta)
 	if c.occupant ~= player then
 		notify:FireClient(c.occupant, "TreatFx", q, validKey, theta)
 	end
@@ -658,6 +632,7 @@ onCharacter = function(player, character)
 	leaveBed(player)
 	injuries[player] = nil
 	player:SetAttribute("Injury", nil)
+	player:SetAttribute("InjuryTheta", nil)
 	character:WaitForChild("HumanoidRootPart", 10)
 	local c = clinicOfDoctor(player)
 	if c then

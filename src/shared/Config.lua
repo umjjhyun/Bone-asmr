@@ -297,6 +297,19 @@ function Config.lyingCFrame(layout)
 	return CFrame.lookAt(pos, pos + Vector3.new(0, 1, 0), Vector3.new(1, 0, 0))
 end
 
+-- 플레이어 아바타가 다쳤을 때 꺾이는 모양: bend(도)를 theta/TH0 비율만큼
+function Config.injuryBend(joint, theta)
+	local k = math.clamp(theta / Config.TH0, 0, 1.3)
+	local r = math.rad((joint.bend or 40) * k)
+	local axis = joint.bendAxis or joint.axis
+	if axis == "X" then
+		return CFrame.Angles(r, 0, 0)
+	elseif axis == "Y" then
+		return CFrame.Angles(0, r, 0)
+	end
+	return CFrame.Angles(0, 0, r)
+end
+
 -- 관절 틀어짐 회전 (서버/클라이언트가 같은 모양을 쓰도록)
 function Config.twist(axis, deg)
 	local r = math.rad(deg * 1.6)
@@ -313,6 +326,8 @@ end
 ----------------------------------------------------------------
 Config.Joints = {
 	knee = {
+		bendAxis = "Z",
+		bend = 70,
 		name = "무릎 · Knee",
 		part = "LeftLowerLeg",
 		attachment = "LeftKneeRigAttachment",
@@ -321,6 +336,8 @@ Config.Joints = {
 		fix = "reflex",
 	},
 	shoulder = {
+		bendAxis = "Z",
+		bend = -65,
 		name = "어깨 · Shoulder",
 		part = "LeftUpperArm",
 		attachment = "LeftShoulderRigAttachment",
@@ -328,8 +345,19 @@ Config.Joints = {
 		axis = "Z",
 		fix = "swing",
 	},
-	neck = { name = "목 · Neck", part = "Head", attachment = "NeckRigAttachment", motor = "Neck", axis = "Y", fix = "dial" },
+	neck = {
+		bendAxis = "Z",
+		bend = 55,
+		name = "목 · Neck",
+		part = "Head",
+		attachment = "NeckRigAttachment",
+		motor = "Neck",
+		axis = "Y",
+		fix = "dial",
+	},
 	back = {
+		bendAxis = "Z",
+		bend = 35,
 		name = "허리 · Lower back",
 		part = "UpperTorso",
 		attachment = "WaistRigAttachment",
@@ -338,6 +366,8 @@ Config.Joints = {
 		fix = "hold",
 	},
 	ankle = {
+		bendAxis = "Z",
+		bend = 60,
 		name = "발목 · Ankle",
 		part = "LeftFoot",
 		attachment = "LeftAnkleRigAttachment",

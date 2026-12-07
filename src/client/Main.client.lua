@@ -24,6 +24,8 @@ local Sfx = require(script.Parent:WaitForChild("Sfx"))
 local Collection = require(script.Parent:WaitForChild("Collection"))
 local RoleSelect = require(script.Parent:WaitForChild("RoleSelect"))
 local PatientMode = require(script.Parent:WaitForChild("PatientMode"))
+local InjuryPose = require(script.Parent:WaitForChild("InjuryPose"))
+InjuryPose.start()
 
 -- 교정 방식들 (Config.Patients[n].fix 이름 → 모듈)
 local fixFolder = script.Parent:WaitForChild("fix")

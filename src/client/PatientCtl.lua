@@ -3,7 +3,9 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Players = game:GetService("Players")
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local InjuryPose = require(script.Parent:WaitForChild("InjuryPose"))
 local L = Config.Layout
 
 local PatientCtl = {}
@@ -103,6 +105,7 @@ end
 function PatientCtl.fromCharacter(char, data)
 	local self = setmetatable({}, PatientCtl)
 	self.isPlayer = true
+	self.player = Players:GetPlayerFromCharacter(char)
 	self.data = data
 	self.model = char
 	self.root = char:FindFirstChild("HumanoidRootPart")
@@ -114,14 +117,6 @@ function PatientCtl.fromCharacter(char, data)
 	local part = char:FindFirstChild(j.part)
 	self.painPart = part
 	self.painAttachment = part and part:FindFirstChild(j.attachment)
-	self.motor = PatientCtl.findMotor(char, part, j.motor)
-	if self.motor then
-		pcall(function()
-			-- 서버가 비틀기 전 모양을 OrigC0 로 남겨 둠
-			self.motorC0 = self.motor:GetAttribute("OrigC0") or self.motor.C0
-		end)
-		self.motorC0 = self.motorC0 or CFrame.new()
-	end
 	return self
 end
 
@@ -185,6 +180,12 @@ function PatientCtl:setTheta(deg)
 end
 
 function PatientCtl:updatePose(dt)
+	if self.isPlayer then
+		-- 플레이어 아바타는 InjuryPose 가 매 프레임 꺾어 줌. 여기선 각도만 넘김
+		self.shownTheta = self.shownTheta + (self.theta - self.shownTheta) * math.min(1, dt * 10)
+		InjuryPose.setOverride(self.player, self.shownTheta)
+		return
+	end
 	if not self.motor then
 		return
 	end

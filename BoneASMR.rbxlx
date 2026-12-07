@@ -1,5 +1,5 @@
 <roblox version="4">
-<Item class="Workspace" referent="RBX0000001F"><Properties><string name="Name">Workspace</string></Properties></Item>
+<Item class="Workspace" referent="RBX00000020"><Properties><string name="Name">Workspace</string></Properties></Item>
 <Item class="ReplicatedStorage" referent="RBX00000003"><Properties><string name="Name">ReplicatedStorage</string></Properties><Item class="Folder" referent="RBX00000002"><Properties><string name="Name">Shared</string></Properties><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">Config</string><ProtectedString name="Source"><![CDATA[-- 게임 전체에서 쓰는 수치와 데이터 (서버/클라이언트 공용)
 -- 조작 수치는 웹 프로토타입(docs/prototype/index.html)에서 그대로 가져옴
 
@@ -299,6 +299,19 @@ function Config.lyingCFrame(layout)
 	return CFrame.lookAt(pos, pos + Vector3.new(0, 1, 0), Vector3.new(1, 0, 0))
 end
 
+-- 플레이어 아바타가 다쳤을 때 꺾이는 모양: bend(도)를 theta/TH0 비율만큼
+function Config.injuryBend(joint, theta)
+	local k = math.clamp(theta / Config.TH0, 0, 1.3)
+	local r = math.rad((joint.bend or 40) * k)
+	local axis = joint.bendAxis or joint.axis
+	if axis == "X" then
+		return CFrame.Angles(r, 0, 0)
+	elseif axis == "Y" then
+		return CFrame.Angles(0, r, 0)
+	end
+	return CFrame.Angles(0, 0, r)
+end
+
 -- 관절 틀어짐 회전 (서버/클라이언트가 같은 모양을 쓰도록)
 function Config.twist(axis, deg)
 	local r = math.rad(deg * 1.6)
@@ -315,6 +328,8 @@ end
 ----------------------------------------------------------------
 Config.Joints = {
 	knee = {
+		bendAxis = "Z",
+		bend = 70,
 		name = "무릎 · Knee",
 		part = "LeftLowerLeg",
 		attachment = "LeftKneeRigAttachment",
@@ -323,6 +338,8 @@ Config.Joints = {
 		fix = "reflex",
 	},
 	shoulder = {
+		bendAxis = "Z",
+		bend = -65,
 		name = "어깨 · Shoulder",
 		part = "LeftUpperArm",
 		attachment = "LeftShoulderRigAttachment",
@@ -330,8 +347,19 @@ Config.Joints = {
 		axis = "Z",
 		fix = "swing",
 	},
-	neck = { name = "목 · Neck", part = "Head", attachment = "NeckRigAttachment", motor = "Neck", axis = "Y", fix = "dial" },
+	neck = {
+		bendAxis = "Z",
+		bend = 55,
+		name = "목 · Neck",
+		part = "Head",
+		attachment = "NeckRigAttachment",
+		motor = "Neck",
+		axis = "Y",
+		fix = "dial",
+	},
 	back = {
+		bendAxis = "Z",
+		bend = 35,
 		name = "허리 · Lower back",
 		part = "UpperTorso",
 		attachment = "WaistRigAttachment",
@@ -340,6 +368,8 @@ Config.Joints = {
 		fix = "hold",
 	},
 	ankle = {
+		bendAxis = "Z",
+		bend = 60,
 		name = "발목 · Ankle",
 		part = "LeftFoot",
 		attachment = "LeftAnkleRigAttachment",
@@ -1100,7 +1130,7 @@ for i, folder in ipairs(clinicFolders) do
 	mattress:SetAttribute("Clinic", i)
 end
 
-local injuries = {} -- [player] = { hazard, motor, c0, immuneUntil }
+local injuries = {} -- [player] = { hazard }
 local immune = {} -- [player] = os.clock() 까지 다치지 않음
 
 local function getData(player)
@@ -1118,23 +1148,6 @@ local function setBoard(c)
 	end
 end
 
-local function findMotor(char, j)
-	local part = char:FindFirstChild(j.part)
-	if part then
-		for _, c in ipairs(part:GetChildren()) do
-			if c:IsA("Motor6D") and c.Name == j.motor then
-				return c
-			end
-		end
-	end
-	for _, d in ipairs(char:GetDescendants()) do
-		if d:IsA("Motor6D") and d.Name == j.motor then
-			return d
-		end
-	end
-	return nil
-end
-
 local function humanoidOf(player)
 	local char = player.Character
 	return char and char:FindFirstChildOfClass("Humanoid"), char
@@ -1147,17 +1160,11 @@ local function injure(player, hazardId)
 	if not h or not hum or injuries[player] then
 		return
 	end
-	local j = Config.Joints[h.joint]
-	local motor = findMotor(char, j)
-	local info = { hazard = hazardId, motor = motor }
-	if motor then
-		info.c0 = motor.C0
-		pcall(function()
-			motor:SetAttribute("OrigC0", info.c0)
-			motor.C0 = info.c0 * Config.twist(j.axis, Config.TH0)
-		end)
-	end
+	-- 관절 꺾기는 모든 클라이언트의 InjuryPose.lua 가 Injury/InjuryTheta 속성을 보고 그림
+	-- (새 아바타 관절은 C0 를 못 바꾸는 경우가 있어서 애니메이션 위에 Transform 으로 덧씌움)
+	local info = { hazard = hazardId }
 	injuries[player] = info
+	player:SetAttribute("InjuryTheta", Config.TH0)
 	hum.WalkSpeed = 8
 	pcall(function()
 		hum.UseJumpPower = false
@@ -1184,13 +1191,8 @@ local function heal(player)
 	local info = injuries[player]
 	injuries[player] = nil
 	player:SetAttribute("Injury", nil)
+	player:SetAttribute("InjuryTheta", nil)
 	immune[player] = os.clock() + 4
-	if info and info.motor and info.motor.Parent and info.c0 then
-		pcall(function()
-			info.motor.C0 = info.c0
-			info.motor:SetAttribute("OrigC0", nil)
-		end)
-	end
 	local hum = humanoidOf(player)
 	if hum then
 		hum.WalkSpeed = 16
@@ -1486,6 +1488,8 @@ treatFx.OnServerEvent:Connect(function(player, q, key, theta)
 		end
 	end
 	theta = type(theta) == "number" and math.clamp(theta, 0, 60) or 0
+	-- 다른 사람 화면에서도 관절이 점점 펴지도록
+	c.occupant:SetAttribute("InjuryTheta", theta)
 	if c.occupant ~= player then
 		notify:FireClient(c.occupant, "TreatFx", q, validKey, theta)
 	end
@@ -1505,6 +1509,7 @@ onCharacter = function(player, character)
 	leaveBed(player)
 	injuries[player] = nil
 	player:SetAttribute("Injury", nil)
+	player:SetAttribute("InjuryTheta", nil)
 	character:WaitForChild("HumanoidRootPart", 10)
 	local c = clinicOfDoctor(player)
 	if c then
@@ -2199,7 +2204,7 @@ return PatientFactory
 ]]></ProtectedString></Properties></Item>
 </Item>
 </Item>
-<Item class="StarterPlayer" referent="RBX0000001E"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX0000001D"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX0000001C"><Properties><string name="Name">Client</string></Properties><Item class="ModuleScript" referent="RBX0000000A"><Properties><string name="Name">CamCtl</string><ProtectedString name="Source"><![CDATA[-- 진찰/교정 때 쓰는 고정 카메라 + 흔들림
+<Item class="StarterPlayer" referent="RBX0000001F"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX0000001E"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX0000001D"><Properties><string name="Name">Client</string></Properties><Item class="ModuleScript" referent="RBX0000000A"><Properties><string name="Name">CamCtl</string><ProtectedString name="Source"><![CDATA[-- 진찰/교정 때 쓰는 고정 카메라 + 흔들림
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -3682,7 +3687,130 @@ end
 
 return Hud
 ]]></ProtectedString></Properties></Item>
-<Item class="LocalScript" referent="RBX0000000D"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[-- 클라이언트 시작점: 게임 흐름
+<Item class="ModuleScript" referent="RBX0000000D"><Properties><string name="Name">InjuryPose</string><ProtectedString name="Source"><![CDATA[-- 다친 플레이어 아바타의 관절 꺾기 (모든 클라이언트가 각자 그림)
+-- 서버가 player 속성 Injury(위험 id), InjuryTheta(남은 틀어짐 도)를 정하면
+-- 매 프레임 애니메이션이 정한 Transform 위에 꺾임을 덧씌움 → 걸을 때도, 누워 있을 때도 보임
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+
+local InjuryPose = {}
+
+local overrides = {} -- [player] = theta (치료하는 화면에서 직접 정한 값)
+local state = {} -- [player] = { joint, inst, base, out }
+
+local function findJoint(char, j)
+	local part = char:FindFirstChild(j.part)
+	if part then
+		for _, c in ipairs(part:GetChildren()) do
+			if (c:IsA("Motor6D") or c:IsA("AnimationConstraint")) and c.Name == j.motor then
+				return c
+			end
+		end
+	end
+	for _, d in ipairs(char:GetDescendants()) do
+		if (d:IsA("Motor6D") or d:IsA("AnimationConstraint")) and d.Name == j.motor then
+			return d
+		end
+	end
+	return nil
+end
+
+-- 치료 화면에서 줄어드는 틀어짐을 바로 보여주기 위해
+function InjuryPose.setOverride(player, theta)
+	if player then
+		overrides[player] = theta
+	end
+end
+
+function InjuryPose.clearOverride(player)
+	if player then
+		overrides[player] = nil
+	end
+end
+
+-- 내가 지난 프레임에 쓴 값 그대로인가 (소수점 오차 허용)
+local function same(a, b)
+	if b == nil then
+		return false
+	end
+	local ok, eq = pcall(function()
+		return a:FuzzyEq(b, 1e-4)
+	end)
+	if ok then
+		return eq
+	end
+	return a == b
+end
+
+local function release(player)
+	local st = state[player]
+	state[player] = nil
+	overrides[player] = nil
+	-- 애니메이션이 꺼져 있으면(침대) 원래 Transform 으로 되돌림
+	if st and st.inst and st.inst.Parent and st.out then
+		pcall(function()
+			if same(st.inst.Transform, st.out) then
+				st.inst.Transform = st.base
+			end
+		end)
+	end
+end
+
+local function step()
+	for _, player in ipairs(Players:GetPlayers()) do
+		local hid = player:GetAttribute("Injury")
+		local h = hid and Config.HazardById[hid]
+		local char = player.Character
+		if not h or not char then
+			if state[player] then
+				release(player)
+			end
+		else
+			local j = Config.Joints[h.joint]
+			local st = state[player]
+			if not st or st.char ~= char or st.joint ~= j or not (st.inst and st.inst.Parent) then
+				if st then
+					release(player)
+				end
+				st = { char = char, joint = j, inst = findJoint(char, j) }
+				state[player] = st
+			end
+			if st.inst then
+				local theta = overrides[player] or player:GetAttribute("InjuryTheta") or Config.TH0
+				pcall(function()
+					local cur = st.inst.Transform
+					-- 애니메이션이 이번 프레임에 새로 정했으면 그걸 바탕으로, 아니면(애니메이션 꺼짐) 저장해 둔 바탕으로
+					local base = same(cur, st.out) and st.base or cur
+					local out = base * Config.injuryBend(j, theta)
+					st.inst.Transform = out
+					st.base = base
+					st.out = out
+				end)
+			end
+		end
+	end
+end
+
+function InjuryPose.start()
+	local ok = pcall(function()
+		RunService.PreSimulation:Connect(step)
+	end)
+	if not ok then
+		RunService.Stepped:Connect(step)
+	end
+	Players.PlayerRemoving:Connect(function(p)
+		state[p] = nil
+		overrides[p] = nil
+	end)
+end
+
+return InjuryPose
+]]></ProtectedString></Properties></Item>
+<Item class="LocalScript" referent="RBX0000000E"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[-- 클라이언트 시작점: 게임 흐름
 -- 타이틀 → 역할 고르기
 --   의사: 한의원(1인칭) → 진찰/아픈 곳 찾기 → 교정 → 결과 → 다음 환자 → 별점
 --         다친 플레이어가 침대에 누우면 그 환자를 먼저 진찰
@@ -3708,6 +3836,8 @@ local Sfx = require(script.Parent:WaitForChild("Sfx"))
 local Collection = require(script.Parent:WaitForChild("Collection"))
 local RoleSelect = require(script.Parent:WaitForChild("RoleSelect"))
 local PatientMode = require(script.Parent:WaitForChild("PatientMode"))
+local InjuryPose = require(script.Parent:WaitForChild("InjuryPose"))
+InjuryPose.start()
 
 -- 교정 방식들 (Config.Patients[n].fix 이름 → 모듈)
 local fixFolder = script.Parent:WaitForChild("fix")
@@ -4303,12 +4433,14 @@ player.CharacterAdded:Connect(function()
 end)
 
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX0000000E"><Properties><string name="Name">PatientCtl</string><ProtectedString name="Source"><![CDATA[-- 내 화면에만 있는 환자들 관리: 줄 세우기, 침대에 눕히기, 관절 틀어짐 표시
+<Item class="ModuleScript" referent="RBX0000000F"><Properties><string name="Name">PatientCtl</string><ProtectedString name="Source"><![CDATA[-- 내 화면에만 있는 환자들 관리: 줄 세우기, 침대에 눕히기, 관절 틀어짐 표시
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Players = game:GetService("Players")
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local InjuryPose = require(script.Parent:WaitForChild("InjuryPose"))
 local L = Config.Layout
 
 local PatientCtl = {}
@@ -4408,6 +4540,7 @@ end
 function PatientCtl.fromCharacter(char, data)
 	local self = setmetatable({}, PatientCtl)
 	self.isPlayer = true
+	self.player = Players:GetPlayerFromCharacter(char)
 	self.data = data
 	self.model = char
 	self.root = char:FindFirstChild("HumanoidRootPart")
@@ -4419,14 +4552,6 @@ function PatientCtl.fromCharacter(char, data)
 	local part = char:FindFirstChild(j.part)
 	self.painPart = part
 	self.painAttachment = part and part:FindFirstChild(j.attachment)
-	self.motor = PatientCtl.findMotor(char, part, j.motor)
-	if self.motor then
-		pcall(function()
-			-- 서버가 비틀기 전 모양을 OrigC0 로 남겨 둠
-			self.motorC0 = self.motor:GetAttribute("OrigC0") or self.motor.C0
-		end)
-		self.motorC0 = self.motorC0 or CFrame.new()
-	end
 	return self
 end
 
@@ -4490,6 +4615,12 @@ function PatientCtl:setTheta(deg)
 end
 
 function PatientCtl:updatePose(dt)
+	if self.isPlayer then
+		-- 플레이어 아바타는 InjuryPose 가 매 프레임 꺾어 줌. 여기선 각도만 넘김
+		self.shownTheta = self.shownTheta + (self.theta - self.shownTheta) * math.min(1, dt * 10)
+		InjuryPose.setOverride(self.player, self.shownTheta)
+		return
+	end
 	if not self.motor then
 		return
 	end
@@ -4551,7 +4682,7 @@ end
 
 return PatientCtl
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX0000000F"><Properties><string name="Name">PatientMode</string><ProtectedString name="Source"><![CDATA[-- 환자 플레이어 모드
+<Item class="ModuleScript" referent="RBX00000010"><Properties><string name="Name">PatientMode</string><ProtectedString name="Source"><![CDATA[-- 환자 플레이어 모드
 -- 마을을 돌아다니며 숨은 위험을 찾아 다침 → 아무 한의원 침대에 누움 →
 -- 의사 플레이어가 치료(뼈소리가 내 귀에도 들림) 또는 의사가 없으면 직접 교정 → 낫고 도감에 기록
 
@@ -4947,7 +5078,7 @@ end
 
 return PatientMode
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX00000010"><Properties><string name="Name">RoleSelect</string><ProtectedString name="Source"><![CDATA[-- 역할 고르기: 의사(최대 3명, 한의원 1곳씩) / 환자(마을에서 위험을 찾아 다치고 치료받기)
+<Item class="ModuleScript" referent="RBX00000011"><Properties><string name="Name">RoleSelect</string><ProtectedString name="Source"><![CDATA[-- 역할 고르기: 의사(최대 3명, 한의원 1곳씩) / 환자(마을에서 위험을 찾아 다치고 치료받기)
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -5140,7 +5271,7 @@ end
 
 return RoleSelect
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX00000011"><Properties><string name="Name">Search</string><ProtectedString name="Source"><![CDATA[-- STEP 1 · 아픈 곳 찾기 (돋보기)
+<Item class="ModuleScript" referent="RBX00000012"><Properties><string name="Name">Search</string><ProtectedString name="Source"><![CDATA[-- STEP 1 · 아픈 곳 찾기 (돋보기)
 -- 정답에 가까울수록 렌즈가 붉어지고 두근거림이 빨라짐. 클릭으로 판정.
 -- 판정은 화면 픽셀 거리 기준 (프로토타입과 같은 공식)
 
@@ -5353,7 +5484,7 @@ end
 
 return Search
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX00000012"><Properties><string name="Name">Sfx</string><ProtectedString name="Source"><![CDATA[-- 효과음 재생 (내 화면에서만 들림)
+<Item class="ModuleScript" referent="RBX00000013"><Properties><string name="Name">Sfx</string><ProtectedString name="Source"><![CDATA[-- 효과음 재생 (내 화면에서만 들림)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
@@ -5480,7 +5611,7 @@ end
 
 return Sfx
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX00000013"><Properties><string name="Name">Title</string><ProtectedString name="Source"><![CDATA[-- 시작/로딩 화면: 부러진 뼈 두 개 + 스파크, 로딩바, 시작 버튼 → 크랙 연출
+<Item class="ModuleScript" referent="RBX00000014"><Properties><string name="Name">Title</string><ProtectedString name="Source"><![CDATA[-- 시작/로딩 화면: 부러진 뼈 두 개 + 스파크, 로딩바, 시작 버튼 → 크랙 연출
 
 local RunService = game:GetService("RunService")
 
@@ -5757,7 +5888,7 @@ end
 
 return Title
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX00000014"><Properties><string name="Name">Util</string><ProtectedString name="Source"><![CDATA[-- 작은 도우미 함수들
+<Item class="ModuleScript" referent="RBX00000015"><Properties><string name="Name">Util</string><ProtectedString name="Source"><![CDATA[-- 작은 도우미 함수들
 
 local TweenService = game:GetService("TweenService")
 
@@ -5833,7 +5964,7 @@ end
 
 return Util
 ]]></ProtectedString></Properties></Item>
-<Item class="Folder" referent="RBX0000001B"><Properties><string name="Name">fix</string></Properties><Item class="ModuleScript" referent="RBX00000015"><Properties><string name="Name">Beat</string><ProtectedString name="Source"><![CDATA[-- 발목: 리듬 링 — 발목 위로 줄어드는 링이 가운데 원과 딱 겹칠 때 탭! (리듬게임처럼 연속으로)
+<Item class="Folder" referent="RBX0000001C"><Properties><string name="Name">fix</string></Properties><Item class="ModuleScript" referent="RBX00000016"><Properties><string name="Name">Beat</string><ProtectedString name="Source"><![CDATA[-- 발목: 리듬 링 — 발목 위로 줄어드는 링이 가운데 원과 딱 겹칠 때 탭! (리듬게임처럼 연속으로)
 -- 너무 일찍 = 스윽, 지나가 버리면 = 놓침
 
 local Util = require(script.Parent.Parent:WaitForChild("Util"))
@@ -5983,7 +6114,7 @@ end
 
 return Beat
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX00000016"><Properties><string name="Name">Common</string><ProtectedString name="Source"><![CDATA[-- 교정 미니게임 공통 부분: 판정(완벽/약함/스윽/아야), 뼈소리 수집, 상태 표시, 입력, 정리
+<Item class="ModuleScript" referent="RBX00000017"><Properties><string name="Name">Common</string><ProtectedString name="Source"><![CDATA[-- 교정 미니게임 공통 부분: 판정(완벽/약함/스윽/아야), 뼈소리 수집, 상태 표시, 입력, 정리
 -- 새 교정 방식은 이걸 써서 "언제 탭했는지"만 판정하면 됨:
 --   local fx = Common.new(ctx)
 --   fx:onTap(function() ... fx:judge("perfect" | "soft" | "weak" | "hurt" | "miss") end)
@@ -6274,7 +6405,7 @@ end
 
 return Common
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX00000017"><Properties><string name="Name">Dial</string><ProtectedString name="Source"><![CDATA[-- 목: 목 돌리기 다이얼 — 목 주위를 빙글 도는 바늘이 초록 칸에 들어올 때 탭!
+<Item class="ModuleScript" referent="RBX00000018"><Properties><string name="Name">Dial</string><ProtectedString name="Source"><![CDATA[-- 목: 목 돌리기 다이얼 — 목 주위를 빙글 도는 바늘이 초록 칸에 들어올 때 탭!
 -- 탭할 때마다 도는 방향이 바뀜 (고개를 좌우로 돌리는 느낌)
 
 local Util = require(script.Parent.Parent:WaitForChild("Util"))
@@ -6458,7 +6589,7 @@ end
 
 return Dial
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX00000018"><Properties><string name="Name">Hold</string><ProtectedString name="Source"><![CDATA[-- 허리: 꾹 누르기 — 눌러서 압력 원을 키우고 초록 구간에서 놓기 (프로토타입 그대로)
+<Item class="ModuleScript" referent="RBX00000019"><Properties><string name="Name">Hold</string><ProtectedString name="Source"><![CDATA[-- 허리: 꾹 누르기 — 눌러서 압력 원을 키우고 초록 구간에서 놓기 (프로토타입 그대로)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -6610,7 +6741,7 @@ end
 
 return Hold
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX00000019"><Properties><string name="Name">Reflex</string><ProtectedString name="Source"><![CDATA[-- 무릎: 반사망치 바 — 가로 바 위를 왔다 갔다 하는 망치를 정중앙에서 탭!
+<Item class="ModuleScript" referent="RBX0000001A"><Properties><string name="Name">Reflex</string><ProtectedString name="Source"><![CDATA[-- 무릎: 반사망치 바 — 가로 바 위를 왔다 갔다 하는 망치를 정중앙에서 탭!
 -- 완벽할수록 망치가 빨라짐
 
 local Util = require(script.Parent.Parent:WaitForChild("Util"))
@@ -6735,7 +6866,7 @@ end
 
 return Reflex
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX0000001A"><Properties><string name="Name">Swing</string><ProtectedString name="Source"><![CDATA[-- 어깨: 망치 내려치기 — 뼈 그림 위로 망치가 휘둘러 내려올 때, 뼈에 "딱" 닿는 순간 탭!
+<Item class="ModuleScript" referent="RBX0000001B"><Properties><string name="Name">Swing</string><ProtectedString name="Source"><![CDATA[-- 어깨: 망치 내려치기 — 뼈 그림 위로 망치가 휘둘러 내려올 때, 뼈에 "딱" 닿는 순간 탭!
 -- 너무 빨리 = 스윽(헛스윙), 너무 늦게 = 뼈를 세게 때려서 아야
 
 local Util = require(script.Parent.Parent:WaitForChild("Util"))
