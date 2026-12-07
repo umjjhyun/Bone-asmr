@@ -51,7 +51,7 @@ function PatientCtl.findMotor(model, part, name)
 end
 
 -- 템플릿에서 환자 하나 만들기
-function PatientCtl.spawn(index)
+function PatientCtl.spawn(index, layout)
 	if not folder then
 		folder = Instance.new("Folder")
 		folder.Name = "MyPatients"
@@ -74,6 +74,7 @@ function PatientCtl.spawn(index)
 	hum.PlatformStand = true
 
 	local self = setmetatable({}, PatientCtl)
+	self.L = layout
 	self.index = index
 	self.data = Config.Patients[index]
 	self.model = model
@@ -126,6 +127,45 @@ function PatientCtl:standAt(pos)
 	return CFrame.lookAt(p, p + Vector3.new(0, 0, -1))
 end
 
+-- 여러 지점을 따라 걷기 (통통 튀는 걸음). onDone 은 도착하면
+function PatientCtl:walkPath(points, speed, onDone)
+	self.moveToken = self.moveToken + 1
+	local token = self.moveToken
+	task.spawn(function()
+		local cur = self.model:GetPivot()
+		for _, pt in ipairs(points) do
+			local target = Vector3.new(pt.X, pt.Y + self.height, pt.Z)
+			local from = cur.Position
+			local flat = Vector3.new(target.X - from.X, 0, target.Z - from.Z)
+			local dur = math.max(0.2, flat.Magnitude / (speed or 8))
+			local look = flat.Magnitude > 0.05 and CFrame.lookAt(from, from + flat) or cur
+			local t = 0
+			while t < dur do
+				t = t + RunService.Heartbeat:Wait()
+				if token ~= self.moveToken or not self.model.Parent then
+					return
+				end
+				local a = math.min(1, t / dur)
+				local bob = math.abs(math.sin(t * 9)) * 0.25
+				self.model:PivotTo(CFrame.new(from:Lerp(target, a) + Vector3.new(0, bob, 0)) * look.Rotation)
+			end
+			cur = CFrame.new(target) * look.Rotation
+			self.model:PivotTo(cur)
+		end
+		if onDone then
+			onDone()
+		end
+	end)
+end
+
+-- 어떤 지점을 바라보며 서 있기
+function PatientCtl:standFacing(pos, lookAt)
+	self.moveToken = self.moveToken + 1
+	local p = pos + Vector3.new(0, self.height, 0)
+	local f = Vector3.new(lookAt.X, p.Y, lookAt.Z)
+	self.model:PivotTo(CFrame.lookAt(p, f))
+end
+
 function PatientCtl:placeInQueue(slot, instant)
 	local target = self:standAt(L.queue[slot])
 	self.moveToken = self.moveToken + 1
@@ -158,8 +198,9 @@ function PatientCtl:layOnBed()
 		return
 	end
 	self.moveToken = self.moveToken + 1
-	local c = L.bedCenter
-	local top = c.Y + L.bedSize.Y
+	local LL = self.L or L
+	local c = LL.bedCenter
+	local top = c.Y + LL.bedSize.Y
 	local pos = Vector3.new(c.X + 0.4, top + 0.55, c.Z)
 	self.model:PivotTo(CFrame.lookAt(pos, pos + Vector3.new(0, 1, 0), Vector3.new(1, 0, 0)))
 	self.humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None

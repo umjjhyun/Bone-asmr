@@ -463,6 +463,154 @@ Config.Hazards = {
 		en = "I hurt my back lifting a heavy box.",
 	},
 }
+----------------------------------------------------------------
+-- 한의원 운영: 문 OPEN 이면 손님이 한 명씩 옴 (침대마다 1명)
+----------------------------------------------------------------
+Config.CUSTOMER_WAIT = 40 -- 침대 앞에 선 뒤 이 시간 안에 진찰 안 하면 화나서 감
+Config.CUSTOMER_WALK = 4 -- 문에서 침대까지 걸어오는 시간
+Config.CUSTOMER_GAP_MIN = 20 -- 다음 손님까지 (초, 랜덤)
+Config.CUSTOMER_GAP_MAX = 35
+Config.CUSTOMER_FIRST = 5 -- 문 연 직후 첫 손님
+
+-- 침대 b 번 배치 (2번 침대는 1번보다 +z 12)
+function Config.bedLayout(clinicIndex, b)
+	local L = Config.clinicLayout(clinicIndex)
+	local d = Vector3.new(0, 0, (b - 1) * 12)
+	L.bed = b
+	L.bedCenter = L.bedCenter + d
+	L.doctorSpot = L.doctorSpot + d
+	L.examCameraPos = L.examCameraPos + d
+	L.examCameraFocus = L.examCameraFocus + d
+	-- 손님이 서는 곳: 침대 발치(-x) 옆, 침대를 봄
+	L.standSpot = L.bedCenter + Vector3.new(-7.5, 0, 3.2)
+	L.door = Config.clinicOffset(clinicIndex) + Vector3.new(0, L.floorY, 8)
+	return L
+end
+
+-- 의술 (교정 미니게임 = 한의학 치료법). 배워야 그 부위 손님이 옴
+Config.Techniques = {
+	hold = { name = "지압", fee = 60 },
+	dial = { name = "침술", fee = 90 },
+	beat = { name = "부항", fee = 120 },
+	swing = { name = "추나요법", fee = 160 },
+	reflex = { name = "정골 교정", fee = 200 },
+}
+
+-- 의사 계급 (경험치 xp 기준). 계급마다 의술 하나씩 배움
+Config.Ranks = {
+	{ name = "실습생", xp = 0, tech = "hold" },
+	{ name = "인턴", xp = 40, tech = "dial" },
+	{ name = "레지던트", xp = 120, tech = "beat" },
+	{ name = "전문의", xp = 250, tech = "swing" },
+	{ name = "명의", xp = 450, tech = "reflex" },
+}
+
+function Config.rankOf(xp)
+	local r = 1
+	for i, rk in ipairs(Config.Ranks) do
+		if (xp or 0) >= rk.xp then
+			r = i
+		end
+	end
+	return r, Config.Ranks[r]
+end
+
+function Config.knowsTech(xp, tech)
+	local r = Config.rankOf(xp)
+	for i = 1, r do
+		if Config.Ranks[i].tech == tech then
+			return true
+		end
+	end
+	return false
+end
+
+function Config.techRank(tech)
+	for i, rk in ipairs(Config.Ranks) do
+		if rk.tech == tech then
+			return i, rk
+		end
+	end
+	return 1, Config.Ranks[1]
+end
+
+-- 진료비/경험치. stats = {perfect, soft, hurt, wrong}
+function Config.payFor(fix, stats, pharmacy)
+	local t = Config.Techniques[fix] or Config.Techniques.hold
+	local mistakes = (stats.hurt or 0) + (stats.wrong or 0)
+	local fee = t.fee + (stats.perfect or 0) * 10 - mistakes * 10
+	fee = math.max(20, fee)
+	if pharmacy then
+		fee = math.floor(fee * 1.5)
+	end
+	local xp = 10 + (stats.perfect or 0) * 2
+	local gems = mistakes == 0 and 1 or 0
+	return fee, xp, gems
+end
+
+-- 인테리어 가게: 큰 공사(돈 💰)
+Config.Upgrades = {
+	{ id = "led", name = "LED 간판", price = 800, desc = "손님 30% 더 자주" },
+	{ id = "bed2", name = "침대 추가", price = 1500, desc = "손님 2명 동시에" },
+	{ id = "pharmacy", name = "2층 약국", price = 3000, desc = "진료비 +50%" },
+}
+-- 데코(보석 💎). slot 마다 하나 장착
+Config.Decor = {
+	{ id = "bed_mint", slot = "bed", name = "민트 침대", gems = 0, color = "aad6c4", material = "Fabric" },
+	{ id = "bed_cherry", slot = "bed", name = "체리 침대", gems = 15, color = "d6505a", material = "Fabric" },
+	{ id = "bed_lavender", slot = "bed", name = "라벤더 침대", gems = 15, color = "b9a6e0", material = "Fabric" },
+	{ id = "bed_gold", slot = "bed", name = "황금 침대", gems = 40, color = "e6c25a", material = "Foil" },
+	{ id = "cab_wood", slot = "cabinet", name = "원목 약서랍장", gems = 0, color = "c49668", material = "Wood" },
+	{ id = "cab_ebony", slot = "cabinet", name = "흑단 약서랍장", gems = 20, color = "4a3428", material = "Wood" },
+	{ id = "cab_pearl", slot = "cabinet", name = "자개 약서랍장", gems = 50, color = "dfe8ee", material = "Marble" },
+	{ id = "part_ivory", slot = "partition", name = "아이보리 칸막이", gems = 0, color = "f0ece2", material = "SmoothPlastic" },
+	{ id = "part_hanji", slot = "partition", name = "한지 병풍", gems = 15, color = "f4e6c4", material = "Fabric" },
+	{ id = "part_bamboo", slot = "partition", name = "대나무 칸막이", gems = 30, color = "8fb36a", material = "Wood" },
+	{ id = "floor_wood", slot = "floor", name = "원목 바닥", gems = 0, color = "966842", material = "WoodPlanks" },
+	{ id = "floor_ondol", slot = "floor", name = "장판 바닥", gems = 20, color = "d9a862", material = "SmoothPlastic" },
+	{ id = "floor_marble", slot = "floor", name = "대리석 바닥", gems = 35, color = "e8e4dc", material = "Marble" },
+}
+Config.DecorById = {}
+Config.DecorDefault = {}
+for _, d in ipairs(Config.Decor) do
+	Config.DecorById[d.id] = d
+	if d.gems == 0 then
+		Config.DecorDefault[d.slot] = d.id
+	end
+end
+Config.UpgradeById = {}
+for _, u in ipairs(Config.Upgrades) do
+	Config.UpgradeById[u.id] = u
+end
+
+-- 보석 충전 상품 (Creator Dashboard 에서 만든 Developer Product id). 비어 있으면 충전 버튼 숨김
+Config.GemProducts = {
+	-- { id = 0, gems = 50, label = "💎 50" },
+}
+
+-- 환자용 의료보험. 치료 끝날 때마다 보험금. 너무 자주 타면 의심도↑ → 100 넘으면 지급 거절
+Config.Insurance = {
+	{ id = "none", name = "무보험", price = 0, payout = 0 },
+	{ id = "basic", name = "실속 보험", price = 120, payout = 40 },
+	{ id = "plus", name = "든든 보험", price = 600, payout = 150 },
+	{ id = "premium", name = "프리미엄 보험", price = 2500, payout = 450 },
+	{ id = "vip", name = "VIP 종합보험", price = 8000, payout = 1300 },
+}
+Config.InsuranceById = {}
+for i, t in ipairs(Config.Insurance) do
+	t.index = i
+	Config.InsuranceById[t.id] = t
+end
+Config.SUSPICION_PER_CLAIM = 30
+Config.SUSPICION_DECAY = 0.5 -- 초당
+Config.FIRST_HAZARD_BONUS = 40 -- 처음 찾은 위험
+
+-- 마을 가게 위치
+Config.Shops = {
+	interior = Vector3.new(-105, 0, 86),
+	insurance = Vector3.new(105, 0, 86),
+}
+
 -- 위험요소 겉모습용 무료 모델 (Creator Store). 서버가 InsertService 로 불러와 임시 도형 대신 씀
 -- 못 불러오면 임시 도형 그대로
 Config.HazardAssets = {

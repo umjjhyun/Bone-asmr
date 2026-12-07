@@ -1,7 +1,8 @@
 -- 클라이언트 시작점: 게임 흐름
 -- 타이틀 → 역할 고르기
---   의사: 한의원(1인칭) → 진찰/아픈 곳 찾기 → 교정 → 결과 → 다음 환자 → 별점
---         다친 플레이어가 침대에 누우면 그 환자를 먼저 진찰
+--   의사: 한의원 배정 → 문 표지판 OPEN → 손님이 한 명씩 옴(Customers.lua) → 침대 [E] 진찰
+--         → 아픈 곳 찾기 → 교정(의술) → 진료비/경험치 → 계급 오르면 새 의술
+--         다친 플레이어가 침대에 누우면 그 환자 먼저
 --   환자: PatientMode.lua (마을에서 위험 찾기 → 다침 → 침대 → 치료)
 
 local Players = game:GetService("Players")
@@ -25,6 +26,8 @@ local Collection = require(script.Parent:WaitForChild("Collection"))
 local RoleSelect = require(script.Parent:WaitForChild("RoleSelect"))
 local PatientMode = require(script.Parent:WaitForChild("PatientMode"))
 local InjuryPose = require(script.Parent:WaitForChild("InjuryPose"))
+local Customers = require(script.Parent:WaitForChild("Customers"))
+local Shop = require(script.Parent:WaitForChild("Shop"))
 InjuryPose.start()
 
 -- 교정 방식들 (Config.Patients[n].fix 이름 → 모듈)
@@ -53,26 +56,37 @@ local function setControls(on)
 	end
 end
 
-local N = #Config.Patients
 local state = "title"
 local role = nil -- "doctor" | "patient"
 local myClinic = nil -- 의사가 맡은 한의원 번호
 local clinicFolder = nil
 local treatingPlayer = nil -- 지금 진찰 중인 플레이어 환자 정보
-local cur = 1 -- 지금(다음) 진료할 환자 번호
-local patients = {} -- index → PatientCtl
-local total = { perfect = 0, soft = 0, hurt = 0, wrong = 0 }
+local examBed = 1 -- 지금 진찰 중인 침대
 local guided = false
 
 local function remote(name)
 	return ReplicatedStorage:WaitForChild("Remotes"):WaitForChild(name)
 end
 
--- 침대에 다친 플레이어가 누워 있나
+-- 1번 침대에 다친 플레이어가 누워 있나
 local function occupantWaiting()
 	return clinicFolder ~= nil
 		and (clinicFolder:GetAttribute("Occupant") or 0) ~= 0
 		and not clinicFolder:GetAttribute("Treating")
+end
+
+-- 침대 앞에 손님이 서 있나
+local function customerWaiting()
+	if not myClinic then
+		return false
+	end
+	for b = 1, 2 do
+		local m = Customers.mattressOf(myClinic, b)
+		if m and (m:GetAttribute("Customer") or 0) ~= 0 and not m:GetAttribute("Treating") then
+			return true
+		end
+	end
+	return false
 end
 
 local function character()
@@ -81,36 +95,8 @@ local function character()
 end
 
 ----------------------------------------------------------------
--- 환자 줄 세우기
-----------------------------------------------------------------
-local function spawnPatients()
-	for _, p in pairs(patients) do
-		p:destroy()
-	end
-	patients = {}
-	for i = 1, N do
-		local p = PatientCtl.spawn(i)
-		if p then
-			patients[i] = p
-			p:placeInQueue(i, true)
-		end
-	end
-end
-
-local function shiftQueue()
-	for i = cur, N do
-		local p = patients[i]
-		if p then
-			p:placeInQueue(i - cur + 1, false)
-		end
-	end
-end
-
-----------------------------------------------------------------
 -- 한의원 (1인칭으로 돌아다니기)
 ----------------------------------------------------------------
-local bedPrompt = nil
-
 local function enterClinic()
 	state = "clinic"
 	CamCtl.exit()
@@ -118,18 +104,20 @@ local function enterClinic()
 	Hud.hideBubble()
 	Hud.hideFixButton()
 	Hud.setStatus(nil)
-	Hud.setChip("CLINIC · 한의원")
+	Hud.setChip("CLINIC · 한의원 " .. tostring(myClinic) .. "호점")
 	Collection.setEnabled(true)
-	Hud.setQueue("대기 환자 " .. math.max(0, N - cur + 1) .. "명")
+	local open = clinicFolder and clinicFolder:GetAttribute("Open")
+	Hud.setQueue(open and "OPEN · 영업 중" or "CLOSED · 문 닫음")
 	if occupantWaiting() then
-		Hud.setHint("다친 플레이어 대기 중 · 침대 옆에서 [E]")
+		Hud.setHint("다친 플레이어 대기 중 · 1번 침대 옆에서 [E]")
+	elseif customerWaiting() then
+		Hud.setHint("손님 대기 중 · 침대 옆에서 [E] · 40초 지나면 화나서 감")
+	elseif open then
+		Hud.setHint("손님 기다리는 중 · 남은 시간은 침대 위에")
 	else
-		Hud.setHint("침대 옆에서 [E] · 다음 환자")
+		Hud.setHint("문 옆 표지판 [F] · OPEN 하면 손님이 옴")
 	end
 	treatingPlayer = nil
-	pcall(function()
-		remote("DoctorBusy"):FireServer(false)
-	end)
 	if not guided then
 		guided = true
 		setControls(false)
@@ -147,17 +135,24 @@ end
 local stats = nil
 local startFix, showResult, setupExam, runSearch
 
-local function startExam()
+local function startExam(b)
 	if state ~= "clinic" then
 		return
 	end
+	b = b or 1
 	local patient = nil
-	if occupantWaiting() then
+	state = "exam"
+	if b == 1 and occupantWaiting() then
 		-- 다친 플레이어 환자 먼저
-		state = "exam"
 		local ok, res = pcall(function()
 			return remote("StartTreat"):InvokeServer()
 		end)
+		if ok and type(res) == "table" and res.error then
+			Hud.popText(res.error, workspace.CurrentCamera.ViewportSize / 2, Color3.fromRGB(255, 120, 100), 26)
+			Hud.setHint(res.error)
+			state = "clinic"
+			return
+		end
 		local pl = ok and type(res) == "table" and Players:GetPlayerByUserId(res.userId)
 		local data = pl and Config.injuryPatientData(res.hazard, res.name)
 		if pl and pl.Character and data then
@@ -168,19 +163,24 @@ local function startExam()
 			return
 		end
 	else
-		patient = patients[cur]
-		if not patient then
+		local ok, cust = pcall(function()
+			return remote("StartCustomer"):InvokeServer(b)
+		end)
+		if not ok or type(cust) ~= "number" then
+			state = "clinic"
 			return
 		end
-		state = "exam"
-		pcall(function()
-			remote("DoctorBusy"):FireServer(true)
-		end)
+		patient = Customers.take(myClinic, b) or PatientCtl.spawn(cust, Config.bedLayout(myClinic, b))
+		if not patient then
+			state = "clinic"
+			return
+		end
 	end
+	examBed = b
+	L = Config.bedLayout(myClinic, b)
+	PatientCtl.setLayout(L)
 	Collection.setEnabled(false)
-	if bedPrompt then
-		bedPrompt.Enabled = false
-	end
+	Shop.close()
 	setControls(false)
 	stats = { perfect = 0, soft = 0, hurt = 0, wrong = 0, collected = {} }
 
@@ -215,11 +215,7 @@ setupExam = function(patient)
 	if patient.isPlayer then
 		Hud.setQueue("플레이어 환자 · " .. data.who)
 	else
-		-- 뒤 환자들 한 칸씩 앞으로
-		cur = cur + 1
-		shiftQueue()
-		cur = cur - 1
-		Hud.setQueue("환자 " .. cur .. " / " .. N .. " · " .. data.who)
+		Hud.setQueue(examBed .. "번 침대 · " .. data.who)
 	end
 	Hud.setChip("STEP 1 · SEARCH WRONG POINT", Color3.fromRGB(150, 50, 40))
 	Hud.setHint("돋보기로 아픈 곳 찾기 · 가까울수록 빨개짐 · 찾으면 클릭")
@@ -242,7 +238,6 @@ runSearch = function(patient)
 		patient = patient,
 		onWrong = function()
 			stats.wrong = stats.wrong + 1
-			total.wrong = total.wrong + 1
 			CamCtl.shake(0.6)
 			Sfx.play("hurt", 0.9)
 			patient:flinch()
@@ -277,7 +272,11 @@ startFix = function(patient)
 	state = "fix"
 	local data = patient.data
 	local method = FixMethods[data.fix] or FixMethods.hold
-	Hud.setChip("STEP 2 · FIX · " .. data.part .. " · " .. (method.title or ""), Color3.fromRGB(46, 110, 86))
+	local tech = Config.Techniques[data.fix]
+	Hud.setChip(
+		"STEP 2 · " .. (tech and tech.name or "교정") .. " · " .. data.part .. " · " .. (method.title or ""),
+		Color3.fromRGB(46, 110, 86)
+	)
 	Hud.setHint(method.hint or "탭!")
 	Hud.showBubble(nil, data.ko, data.en)
 	-- 아픈 곳 가까이로 카메라 이동
@@ -313,48 +312,9 @@ startFix = function(patient)
 end
 
 ----------------------------------------------------------------
--- 결과 / 하루 끝
+-- 결과: 진료비/경험치, 계급 오르면 새 의술
 ----------------------------------------------------------------
-local function showEnd()
-	Collection.setEnabled(true)
-	state = "end"
-	pcall(function()
-		remote("DoctorBusy"):FireServer(false)
-	end)
-	Hud.setChip(nil)
-	Hud.setQueue(nil)
-	Hud.setHint(nil)
-	Hud.hideBubble()
-	local pen = total.hurt + total.wrong
-	local stars = Config.starsFor(pen)
-	local s = ""
-	for i = 1, 3 do
-		s = s .. (i <= stars and "★" or "☆")
-	end
-	local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-	if remotes and remotes:FindFirstChild("DayFinished") then
-		remotes.DayFinished:FireServer(stars, N)
-	end
-	Hud.card({
-		kick = "오늘 진료 끝",
-		text = "환자 " .. N .. "명 완치  " .. s,
-		stat = "완벽한 교정 " .. total.perfect .. "회 · 약한 교정 " .. total.soft .. "회 · 실수 " .. pen .. "회",
-		button = "다시 하기",
-		onClick = function()
-			Hud.fade(1, 0.35)
-			cur = 1
-			total = { perfect = 0, soft = 0, hurt = 0, wrong = 0 }
-			spawnPatients()
-			enterClinic()
-			Hud.fade(0, 0.35)
-		end,
-	})
-end
-
--- 다친 플레이어 치료 끝
-local function showPlayerResult(patient)
-	local data = patient.data
-	remote("TreatDone"):FireServer()
+local function collectedKeys()
 	local keys, names = {}, {}
 	for _, s in ipairs(Config.BoneSounds) do
 		if stats.collected[s.key] then
@@ -362,29 +322,72 @@ local function showPlayerResult(patient)
 			table.insert(names, Config.BoneKindName[s.kind] .. " " .. string.sub(s.key, -1))
 		end
 	end
+	return keys, names
+end
+
+local function payText(res)
+	if type(res) ~= "table" then
+		return ""
+	end
+	local t = "\n💰 +" .. (res.fee or 0) .. "   XP +" .. (res.xp or 0)
+	if (res.gems or 0) > 0 then
+		t = t .. "   💎 +" .. res.gems .. " (실수 0)"
+	end
+	return t
+end
+
+local function rankUpFx(res)
+	if type(res) ~= "table" or not res.rankUp then
+		return
+	end
+	local r = Config.rankOf(player:GetAttribute("XP") or 0)
+	local rk = Config.Ranks[r]
+	local tech = Config.Techniques[rk.tech]
+	task.delay(0.6, function()
+		Sfx.play("chime", 1, 0.8)
+		Hud.flash(0.4, Color3.fromRGB(255, 226, 150))
+		Hud.popText(
+			"🎓 " .. res.rankUp .. " 승급 · " .. (tech and tech.name or "") .. " 배움 · 💎 +10",
+			workspace.CurrentCamera.ViewportSize / 2 + Vector2.new(0, -60),
+			Color3.fromRGB(255, 226, 150),
+			32
+		)
+	end)
+end
+
+local function mistakeLine()
+	return "완벽 "
+		.. stats.perfect
+		.. " · 약함 "
+		.. stats.soft
+		.. " · 실수 "
+		.. (stats.hurt + stats.wrong)
+end
+
+-- 다친 플레이어 치료 끝
+local function showPlayerResult(patient)
+	local data = patient.data
+	local ok, res = pcall(function()
+		return remote("TreatDone"):InvokeServer()
+	end)
+	res = ok and res or nil
+	local keys, names = collectedKeys()
 	local fresh = Collection.add(data.id, keys)
 	Collection.bounce()
 	task.wait(0.4)
 	CamCtl.exit()
+	rankUpFx(res)
 	Hud.card({
 		kick = "플레이어 환자 치료 끝",
 		text = "“" .. data.done .. "”",
 		stat = data.who
-			.. "\n완벽한 교정 "
-			.. stats.perfect
-			.. "회 · 약한 교정 "
-			.. stats.soft
-			.. "회 · 실수 "
-			.. (stats.hurt + stats.wrong)
-			.. "회"
+			.. "\n"
+			.. mistakeLine()
+			.. payText(res)
 			.. (#names > 0 and ("\n모은 뼈소리: " .. table.concat(names, " · ") .. (fresh > 0 and ("  (새 소리 " .. fresh .. "개!)") or "")) or ""),
 		button = "진료실로",
 		onClick = function()
-			if cur > N then
-				showEnd()
-			else
-				enterClinic()
-			end
+			enterClinic()
 		end,
 	})
 end
@@ -400,25 +403,26 @@ showResult = function(patient)
 		showPlayerResult(patient)
 		return
 	end
-	total.perfect = total.perfect + stats.perfect
-	total.soft = total.soft + stats.soft
-	total.hurt = total.hurt + stats.hurt
+	local ok, res = pcall(function()
+		return remote("CustomerDone"):InvokeServer(examBed, {
+			perfect = stats.perfect,
+			soft = stats.soft,
+			hurt = stats.hurt,
+			wrong = stats.wrong,
+		})
+	end)
+	res = ok and res or nil
 
 	-- 환자가 미니어처가 되어 도감(책)으로 빨려 들어감
-	local keys = {}
-	local names = {}
-	for _, s in ipairs(Config.BoneSounds) do
-		if stats.collected[s.key] then
-			table.insert(keys, s.key)
-			table.insert(names, Config.BoneKindName[s.kind] .. " " .. string.sub(s.key, -1))
-		end
-	end
+	local keys, names = collectedKeys()
 	Collection.setEnabled(true)
 	pcall(function()
 		Collection.suckIn(patient, Hud)
 	end)
+	patient:destroy()
 	local fresh = Collection.add(data.id, keys)
 	task.wait(0.5)
+	rankUpFx(res)
 
 	local got
 	if #names > 0 then
@@ -429,28 +433,13 @@ showResult = function(patient)
 	Hud.card({
 		kick = "치료 끝 · 도감 등록",
 		text = "“" .. data.done .. "”",
-		stat = "완벽한 교정 "
-			.. stats.perfect
-			.. "회 · 약한 교정 "
-			.. stats.soft
-			.. "회 · 실수 "
-			.. (stats.hurt + stats.wrong)
-			.. "회"
-			.. got,
-		button = cur >= N and "오늘 결과" or "다음 환자",
+		stat = mistakeLine() .. payText(res) .. got,
+		button = "진료실로",
 		onClick = function()
-			Hud.fade(1, 0.35)
-			patient:destroy()
-			patients[cur] = nil
-			cur = cur + 1
-			if cur > N then
-				CamCtl.exit()
-				Hud.fade(0, 0.35)
-				showEnd()
-				return
-			end
+			Hud.fade(1, 0.25)
+			CamCtl.exit()
 			enterClinic()
-			Hud.fade(0, 0.35)
+			Hud.fade(0, 0.25)
 		end,
 	})
 end
@@ -460,6 +449,8 @@ end
 ----------------------------------------------------------------
 Hud.init(playerGui)
 Collection.init(Hud.gui())
+Shop.init(Hud.gui())
+Customers.start()
 
 -- 소리 미리 불러오기 (실패하면 이유를 화면에 표시)
 local soundError = nil
@@ -472,23 +463,22 @@ Sfx.preload(function(failed)
 	end
 end)
 
--- 한의원 3곳의 침대 [E] 버튼: 내 역할/상태에 맞는 것만 내 화면에서 켬
-local prompts = {} -- i → { folder, call, treat }
+-- 한의원 3곳의 [E]/[F] 버튼: 내 역할/상태에 맞는 것만 내 화면에서 켬
+local prompts = {} -- i → { folder, treat, open }
+local function bedPrompt(i, b)
+	local m = Customers.mattressOf(i, b)
+	return m and m:FindFirstChild("CallPrompt"), m
+end
+local hooked = {}
 task.spawn(function()
 	for i = 1, Config.CLINIC_COUNT do
 		local folder = workspace:WaitForChild("Clinic" .. i)
 		local mattress = folder:WaitForChild("Interior"):WaitForChild("TreatmentBed"):WaitForChild("Mattress")
-		local call = mattress:WaitForChild("CallPrompt")
 		local treat = mattress:WaitForChild("TreatPrompt")
-		call.Enabled = false
+		local open = folder:WaitForChild("Building"):WaitForChild("DoorSign"):WaitForChild("OpenPrompt")
 		treat.Enabled = false
-		prompts[i] = { folder = folder, call = call, treat = treat }
-		call.Triggered:Connect(function(who)
-			if who == player and role == "doctor" and i == myClinic then
-				Sfx.play("tap", 0.6)
-				startExam()
-			end
-		end)
+		open.Enabled = false
+		prompts[i] = { folder = folder, treat = treat, open = open }
 		treat.Triggered:Connect(function(who)
 			if who == player and role == "patient" then
 				Sfx.play("tap", 0.6)
@@ -496,46 +486,94 @@ task.spawn(function()
 			end
 		end)
 	end
+	-- 마을 가게
+	local town = workspace:WaitForChild("Town")
+	for _, kind in ipairs({ "interior", "insurance" }) do
+		local m = town:WaitForChild("Shop_" .. kind)
+		local pr = m:WaitForChild("Counter"):WaitForChild("ShopPrompt")
+		pr.Triggered:Connect(function(who)
+			if who == player and role ~= nil then
+				Shop.open(kind)
+			end
+		end)
+	end
 	while true do
 		for i, pr in pairs(prompts) do
 			local f = pr.folder
 			local occupied = (f:GetAttribute("Occupant") or 0) ~= 0
-			pr.call.Enabled = role == "doctor" and i == myClinic and state == "clinic"
-			pr.call.ActionText = occupantWaiting() and "다친 환자 진찰하기" or "다음 환자 부르기"
+			local mine = role == "doctor" and i == myClinic
+			pr.open.Enabled = mine
 			pr.treat.Enabled = role == "patient"
 				and PatientMode.isInjured()
 				and not occupied
 				and not f:GetAttribute("Busy")
+			for b = 1, 2 do
+				local call, m = bedPrompt(i, b)
+				if call then
+					-- 침대 버튼은 처음 보일 때 한 번만 연결 (2번 침대는 나중에 생김)
+					if not hooked[call] then
+						hooked[call] = true
+						call.Triggered:Connect(function(who)
+							if who == player and role == "doctor" and i == myClinic then
+								Sfx.play("tap", 0.6)
+								startExam(b)
+							end
+						end)
+					end
+					local waiting = (m:GetAttribute("Customer") or 0) ~= 0 and not m:GetAttribute("Treating")
+					local playerWaiting = b == 1 and occupantWaiting()
+					call.Enabled = mine and state == "clinic" and (waiting or playerWaiting)
+					call.ActionText = playerWaiting and "다친 환자 진찰" or "손님 진찰"
+				end
+			end
 		end
 		task.wait(0.25)
 	end
 end)
 
+-- 지갑/계급 표시
+local function updateWallet()
+	local money = player:GetAttribute("Money") or 0
+	local gems = player:GetAttribute("Gems") or 0
+	if role == "doctor" then
+		local xp = player:GetAttribute("XP") or 0
+		local r, rk = Config.rankOf(xp)
+		local nextRk = Config.Ranks[r + 1]
+		local xpText = nextRk and (" · XP " .. xp .. "/" .. nextRk.xp) or " · XP " .. xp
+		Hud.setWallet("🎓 " .. rk.name .. xpText .. "   💰 " .. money .. "   💎 " .. gems)
+	elseif role == "patient" then
+		local ins = Config.InsuranceById[player:GetAttribute("Ins") or "none"] or Config.Insurance[1]
+		local sus = math.floor(player:GetAttribute("Suspicion") or 0)
+		Hud.setWallet("💰 " .. money .. "   🛡 " .. ins.name .. (sus > 0 and ("   의심도 " .. sus .. "%") or ""))
+	else
+		Hud.setWallet(nil)
+	end
+end
+for _, a in ipairs({ "Money", "Gems", "XP", "Ins", "Suspicion" }) do
+	player:GetAttributeChangedSignal(a):Connect(updateWallet)
+end
+
 -- 서버 알림
 task.spawn(function()
-	remote("Notify").OnClientEvent:Connect(function(kind, a, b, c)
+	remote("Notify").OnClientEvent:Connect(function(kind, a, b, c, d)
 		if role == "patient" then
-			PatientMode.onNotify(kind, a, b, c)
+			PatientMode.onNotify(kind, a, b, c, d)
 			return
 		end
 		if role ~= "doctor" then
 			return
 		end
+		local mid = workspace.CurrentCamera.ViewportSize / 2
 		if kind == "PatientWaiting" then
 			local h = Config.HazardById[b]
 			Sfx.play("chime", 0.7)
-			Hud.popText(
-				"🚑 다친 환자 도착 " .. (h and h.icon or ""),
-				workspace.CurrentCamera.ViewportSize / 2 + Vector2.new(0, -120),
-				Color3.fromRGB(255, 226, 150),
-				30
-			)
+			Hud.popText("🚑 다친 환자 도착 " .. (h and h.icon or ""), mid + Vector2.new(0, -120), Color3.fromRGB(255, 226, 150), 30)
 			if state == "clinic" then
 				Hud.setHint(
 					tostring(a)
 						.. " 님 부상"
 						.. (h and (" (" .. h.name .. ")") or "")
-						.. ". "
+						.. " · "
 						.. Config.SELF_TREAT_WAIT
 						.. "초 안에 침대 옆에서 [E]"
 				)
@@ -545,6 +583,19 @@ task.spawn(function()
 				enterClinic()
 			elseif treatingPlayer then
 				Hud.setHint(tostring(a))
+			end
+		elseif kind == "CustomerArrived" then
+			local p = Config.Patients[b]
+			Sfx.play("tap", 0.8, 1.3)
+			Hud.popText("🔔 손님 도착 · " .. (p and p.part or ""), mid + Vector2.new(0, -120), Color3.fromRGB(255, 226, 150), 28)
+			if state == "clinic" then
+				enterClinic()
+			end
+		elseif kind == "CustomerLeft" then
+			Sfx.play("hurt", 0.5, 0.8)
+			Hud.popText("💢 손님이 화나서 감", mid + Vector2.new(0, -120), Color3.fromRGB(255, 120, 100), 30)
+			if state == "clinic" then
+				enterClinic()
 			end
 		end
 	end)
@@ -576,11 +627,18 @@ local function startDoctor(index)
 	role = "doctor"
 	myClinic = index
 	clinicFolder = workspace:WaitForChild("Clinic" .. index)
-	L = Config.clinicLayout(index)
+	L = Config.bedLayout(index, 1)
 	PatientCtl.setLayout(L)
 	CamCtl.setDefaultMode(Enum.CameraMode.LockFirstPerson)
 	Collection.setRole("doctor")
-	spawnPatients()
+	updateWallet()
+	-- 표지판 OPEN/CLOSE 바꾸면 안내도 바로 바꿈
+	clinicFolder:GetAttributeChangedSignal("Open"):Connect(function()
+		Sfx.play("tap", 0.6)
+		if state == "clinic" then
+			enterClinic()
+		end
+	end)
 	Hud.fade(1, 0.01)
 	-- 내 한의원 입구 바로 앞에서 시작
 	local char = character()
@@ -605,6 +663,7 @@ Title.run(playerGui, ready, function()
 			state = "patient"
 			Hud.fade(1, 0.01)
 			PatientMode.start()
+			updateWallet()
 			Hud.fade(0, 0.6)
 		end
 	end)

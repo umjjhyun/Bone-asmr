@@ -3,6 +3,9 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local DataStoreService = game:GetService("DataStoreService")
+local ServerStorage = game:GetService("ServerStorage")
+local HttpService = game:GetService("HttpService")
+local MarketplaceService = game:GetService("MarketplaceService")
 
 -- 맵이 만들어지기 전에 캐릭터가 떨어지지 않도록 직접 스폰
 Players.CharacterAutoLoads = false
@@ -14,9 +17,6 @@ local Hazards = require(script.Parent:WaitForChild("Hazards"))
 
 local remotes = Instance.new("Folder")
 remotes.Name = "Remotes"
-local dayFinished = Instance.new("RemoteEvent")
-dayFinished.Name = "DayFinished"
-dayFinished.Parent = remotes
 -- 뼈소리 도감
 local getCollection = Instance.new("RemoteFunction")
 getCollection.Name = "GetCollection"
@@ -36,7 +36,10 @@ local requestBed = remote("RemoteEvent", "RequestBed")
 local startTreat = remote("RemoteFunction", "StartTreat")
 local doctorBusy = remote("RemoteEvent", "DoctorBusy")
 local treatFx = remote("RemoteEvent", "TreatFx")
-local treatDone = remote("RemoteEvent", "TreatDone")
+local treatDone = remote("RemoteFunction", "TreatDone")
+local startCustomer = remote("RemoteFunction", "StartCustomer")
+local customerDone = remote("RemoteFunction", "CustomerDone")
+local shopRemote = remote("RemoteFunction", "Shop")
 local notify = remote("RemoteEvent", "Notify") -- 서버 → 클라이언트 알림 (종류, ...)
 remotes.Parent = ReplicatedStorage
 
@@ -53,7 +56,20 @@ pcall(function()
 end)
 
 local function load(player)
-	local data = { cured = 0, bestStars = 0, collection = {}, hazards = {}, pbook = {} }
+	local data = {
+		cured = 0,
+		bestStars = 0,
+		collection = {},
+		hazards = {},
+		pbook = {},
+		money = 0,
+		gems = 0,
+		xp = 0,
+		upg = {}, -- 큰 인테리어 { led = true, ... }
+		owned = {}, -- 산 데코 { bed_gold = true }
+		equip = {}, -- 장착 데코 { bed = "bed_gold" }
+		ins = "none", -- 보험
+	}
 	if store then
 		local ok, saved = pcall(function()
 			return store:GetAsync("p_" .. player.UserId)
@@ -61,6 +77,34 @@ local function load(player)
 		if ok and type(saved) == "table" then
 			data.cured = tonumber(saved.cured) or 0
 			data.bestStars = tonumber(saved.bestStars) or 0
+			data.money = math.max(0, math.floor(tonumber(saved.money) or 0))
+			data.gems = math.max(0, math.floor(tonumber(saved.gems) or 0))
+			data.xp = math.max(0, math.floor(tonumber(saved.xp) or 0))
+			if type(saved.upg) == "table" then
+				for id, v in pairs(saved.upg) do
+					if v == true and Config.UpgradeById[id] then
+						data.upg[id] = true
+					end
+				end
+			end
+			if type(saved.owned) == "table" then
+				for id, v in pairs(saved.owned) do
+					if v == true and Config.DecorById[id] then
+						data.owned[id] = true
+					end
+				end
+			end
+			if type(saved.equip) == "table" then
+				for slot, id in pairs(saved.equip) do
+					local d = Config.DecorById[id]
+					if d and d.slot == slot and (d.gems == 0 or data.owned[id]) then
+						data.equip[slot] = id
+					end
+				end
+			end
+			if type(saved.ins) == "string" and Config.InsuranceById[saved.ins] then
+				data.ins = saved.ins
+			end
 			-- 도감: { [환자 id] = { [소리 key] = true } }
 			if type(saved.collection) == "table" then
 				for pid, sounds in pairs(saved.collection) do
@@ -110,6 +154,51 @@ end
 
 local playerData = {}
 local onCharacter -- 아래 멀티플레이 부분에서 정의
+local onDataChanged -- 의사면 한의원 모습 다시 적용 (아래에서 정의)
+
+----------------------------------------------------------------
+-- 돈 / 보석 / 경험치 (클라이언트는 player 속성으로 읽음)
+----------------------------------------------------------------
+local function syncAttrs(player)
+	local data = playerData[player]
+	if not data then
+		return
+	end
+	player:SetAttribute("Money", data.money)
+	player:SetAttribute("Gems", data.gems)
+	player:SetAttribute("XP", data.xp)
+	player:SetAttribute("Ins", data.ins)
+	player:SetAttribute("Upg", HttpService:JSONEncode(data.upg))
+	player:SetAttribute("Owned", HttpService:JSONEncode(data.owned))
+	player:SetAttribute("Equip", HttpService:JSONEncode(data.equip))
+	local ls = player:FindFirstChild("leaderstats")
+	if ls then
+		ls["치료"].Value = data.cured
+		ls["돈"].Value = data.money
+		local _, rk = Config.rankOf(data.xp)
+		ls["계급"].Value = rk.name
+	end
+end
+
+-- 돌려줌: 올라간 계급 이름 (없으면 nil)
+local function reward(player, money, xp, gems)
+	local data = playerData[player]
+	if not data then
+		return nil
+	end
+	local before = Config.rankOf(data.xp)
+	data.money = data.money + (money or 0)
+	data.xp = data.xp + (xp or 0)
+	data.gems = data.gems + (gems or 0)
+	local after, rk = Config.rankOf(data.xp)
+	local up = nil
+	if after > before then
+		up = rk.name
+		data.gems = data.gems + 10
+	end
+	syncAttrs(player)
+	return up
+end
 
 local function onPlayerAdded(player)
 	local data = load(player)
@@ -121,11 +210,14 @@ local function onPlayerAdded(player)
 	cured.Name = "치료"
 	cured.Value = data.cured
 	cured.Parent = stats
-	local best = Instance.new("IntValue")
-	best.Name = "최고별"
-	best.Value = data.bestStars
-	best.Parent = stats
+	local money = Instance.new("IntValue")
+	money.Name = "돈"
+	money.Parent = stats
+	local rank = Instance.new("StringValue")
+	rank.Name = "계급"
+	rank.Parent = stats
 	stats.Parent = player
+	syncAttrs(player)
 
 	-- 자동 스폰을 껐으므로 죽으면 직접 다시 스폰
 	player.CharacterAdded:Connect(function(character)
@@ -155,35 +247,6 @@ Players.PlayerRemoving:Connect(function(player)
 		save(player, data)
 	end
 	playerData[player] = nil
-end)
-
--- 클라이언트가 하루 진료(환자 5명)를 끝냈을 때
-local lastReport = {}
-dayFinished.OnServerEvent:Connect(function(player, stars, curedCount)
-	-- 간단한 검증: 값 범위와 너무 잦은 호출 막기
-	if type(stars) ~= "number" or type(curedCount) ~= "number" then
-		return
-	end
-	local now = os.clock()
-	if lastReport[player] and now - lastReport[player] < 20 then
-		return
-	end
-	lastReport[player] = now
-	stars = math.clamp(math.floor(stars), 1, 3)
-	curedCount = math.clamp(math.floor(curedCount), 0, 5)
-
-	local data = playerData[player]
-	if not data then
-		return
-	end
-	data.cured = data.cured + curedCount
-	data.bestStars = math.max(data.bestStars, stars)
-	local ls = player:FindFirstChild("leaderstats")
-	if ls then
-		ls["치료"].Value = data.cured
-		ls["최고별"].Value = data.bestStars
-	end
-	save(player, data)
 end)
 
 ----------------------------------------------------------------
@@ -244,6 +307,11 @@ for i, folder in ipairs(clinicFolders) do
 		treater = nil, -- 지금 치료 중인 사람 (의사 또는 혼자 치료하는 환자 본인)
 		keys = {}, -- 이번 치료에서 난 뼈소리
 		token = 0,
+		open = false,
+		beds = {
+			{ mattress = mattress, cust = 0, untilT = 0, nextT = 0, treating = false },
+			{ mattress = nil, cust = 0, untilT = 0, nextT = 0, treating = false },
+		},
 	}
 	folder:SetAttribute("Doctor", "")
 	folder:SetAttribute("DoctorId", 0)
@@ -268,6 +336,106 @@ local function setBoard(c)
 	local label = board and board:FindFirstChild("DoctorName", true)
 	if label then
 		label.Text = name and ("원장 " .. name) or "원장님 (NPC)"
+	end
+	-- 지붕 위 얼굴 프로필
+	local prof = c.folder:FindFirstChild("Profile", true)
+	if prof then
+		prof.Enabled = c.doctor ~= nil
+		if c.doctor then
+			local data = playerData[c.doctor]
+			local _, rk = Config.rankOf(data and data.xp or 0)
+			local face = prof:FindFirstChild("Face", true)
+			local nameLabel = prof:FindFirstChild("NameLabel", true)
+			if face then
+				face.Image = "rbxthumb://type=AvatarHeadShot&id=" .. c.doctor.UserId .. "&w=150&h=150"
+			end
+			if nameLabel then
+				nameLabel.Text = rk.name .. " " .. c.doctor.DisplayName
+			end
+		end
+	end
+end
+
+----------------------------------------------------------------
+-- 한의원 꾸미기: 큰 인테리어(침대 추가/약국/LED) + 데코 색
+----------------------------------------------------------------
+local function extrasOf(c)
+	local store = ServerStorage:FindFirstChild("ClinicExtras")
+	return store and store:FindFirstChild("Clinic" .. c.index)
+end
+
+local function placeExtra(c, name, on)
+	local store = extrasOf(c)
+	local inside = c.folder.Interior:FindFirstChild(name) or c.folder:FindFirstChild(name)
+	local stored = store and store:FindFirstChild(name)
+	if on and stored then
+		stored.Parent = name == "TreatmentBed2" and c.folder.Interior or c.folder
+	elseif not on and inside and store then
+		inside.Parent = store
+	end
+end
+
+local function paint(part, d, lighter)
+	if not part or not d then
+		return
+	end
+	local col = Color3.fromHex(d.color)
+	if lighter then
+		col = col:Lerp(Color3.new(1, 1, 1), 0.25)
+	end
+	part.Color = col
+	pcall(function()
+		part.Material = Enum.Material[d.material]
+	end)
+end
+
+local function applyClinic(c)
+	local data = c.doctor and playerData[c.doctor]
+	local upg = data and data.upg or {}
+	local equip = data and data.equip or {}
+	placeExtra(c, "LED", upg.led == true)
+	placeExtra(c, "TreatmentBed2", upg.bed2 == true)
+	placeExtra(c, "Pharmacy", upg.pharmacy == true)
+	local bed2 = c.folder.Interior:FindFirstChild("TreatmentBed2")
+	c.beds[2].mattress = bed2 and bed2:FindFirstChild("Mattress") or nil
+	if c.beds[2].mattress then
+		c.beds[2].mattress:SetAttribute("Clinic", c.index)
+	end
+	c.folder:SetAttribute("Beds", bed2 and 2 or 1)
+	local function pick(slot)
+		return Config.DecorById[equip[slot] or Config.DecorDefault[slot]]
+	end
+	local roots = { c.folder, extrasOf(c) }
+	for _, root in ipairs(roots) do
+		if root then
+			for _, d in ipairs(root:GetDescendants()) do
+				if d:IsA("BasePart") then
+					if d.Name == "Mattress" then
+						paint(d, pick("bed"))
+					elseif d.Name == "Partition" then
+						paint(d, pick("partition"))
+					elseif d.Name == "Floor" and d.Parent.Name == "Building" then
+						paint(d, pick("floor"))
+					elseif d.Parent.Name == "HerbCabinet" then
+						if d.Name == "Body" or d.Name == "Top" then
+							paint(d, pick("cabinet"))
+						elseif d.Name == "Drawer" then
+							paint(d, pick("cabinet"), true)
+						end
+					end
+				end
+			end
+		end
+	end
+end
+
+local function setOpen(c, open)
+	c.open = open
+	c.folder:SetAttribute("Open", open)
+	local label = c.folder:FindFirstChild("SignText", true)
+	if label then
+		label.Text = open and "OPEN" or "CLOSED"
+		label.TextColor3 = open and Color3.fromRGB(40, 160, 80) or Color3.fromRGB(200, 50, 40)
 	end
 end
 
@@ -303,6 +471,9 @@ local function injure(player, hazardId)
 	if data then
 		first = not data.hazards[hazardId]
 		data.hazards[hazardId] = true
+		if first then
+			reward(player, Config.FIRST_HAZARD_BONUS, 0, 0)
+		end
 		data.pbook[hazardId] = data.pbook[hazardId] or {}
 		data.pbook[hazardId][bone.key] = true
 	end
@@ -431,21 +602,39 @@ local function finishTreat(c, byDoctor)
 	standUp(patient, c)
 	local doctorName = byDoctor and c.doctor and c.doctor.DisplayName or nil
 	clearBed(c)
-	notify:FireClient(patient, "Healed", hid, keys, doctorName)
+	-- 보험금 (의심도 100 넘으면 거절)
 	local data = getData(patient)
+	local claim = nil
 	if data then
+		local tier = Config.InsuranceById[data.ins] or Config.Insurance[1]
+		if tier.payout > 0 then
+			local sus = patient:GetAttribute("Suspicion") or 0
+			if sus >= 100 then
+				claim = { tier = tier.name, amount = 0, denied = true }
+			else
+				claim = { tier = tier.name, amount = tier.payout }
+				patient:SetAttribute("Suspicion", sus + Config.SUSPICION_PER_CLAIM)
+				reward(patient, tier.payout, 0, 0)
+			end
+		end
 		task.spawn(save, patient, data)
 	end
+	notify:FireClient(patient, "Healed", hid, keys, doctorName, claim)
+	local result = nil
 	if byDoctor and c.doctor then
 		local dd = getData(c.doctor)
-		if dd then
+		if dd and hid then
 			dd.cured = dd.cured + 1
-			local ls = c.doctor:FindFirstChild("leaderstats")
-			if ls then
-				ls["치료"].Value = dd.cured
+			local h = Config.HazardById[hid]
+			local fee, xp, gems = Config.payFor(Config.Joints[h.joint].fix, { perfect = #keys }, dd.upg.pharmacy)
+			local up = reward(c.doctor, fee, xp, gems)
+			result = { fee = fee, xp = xp, gems = gems, rankUp = up }
+			if up then
+				setBoard(c)
 			end
 		end
 	end
+	return result
 end
 
 -- 의사 자리 내놓기
@@ -456,7 +645,18 @@ local function releaseDoctor(player)
 	end
 	c.doctor = nil
 	c.folder:SetAttribute("Busy", false)
+	setOpen(c, false)
+	for _, bed in ipairs(c.beds) do
+		bed.cust = 0
+		bed.treating = false
+		bed.nextT = 0
+		if bed.mattress then
+			bed.mattress:SetAttribute("Customer", 0)
+			bed.mattress:SetAttribute("Treating", false)
+		end
+	end
 	setBoard(c)
+	applyClinic(c)
 	if c.occupant then
 		if c.treater == player then
 			c.treater = nil
@@ -495,6 +695,8 @@ chooseRole.OnServerInvoke = function(player, role)
 				end
 				c.doctor = player
 				setBoard(c)
+				applyClinic(c)
+				setOpen(c, false)
 				player:SetAttribute("Role", "doctor")
 				player:SetAttribute("Clinic", c.index)
 				return true, c.index
@@ -548,6 +750,14 @@ startTreat.OnServerInvoke = function(player)
 	local info = injuries[c.occupant]
 	if not info then
 		return nil
+	end
+	-- 그 부위 의술을 배워야 치료 가능
+	local h = Config.HazardById[info.hazard]
+	local fix = Config.Joints[h.joint].fix
+	local dd = playerData[player]
+	if not Config.knowsTech(dd and dd.xp or 0, fix) then
+		local _, rk = Config.techRank(fix)
+		return { error = Config.Techniques[fix].name .. " 필요 · " .. rk.name .. "부터" }
 	end
 	c.treater = player
 	c.folder:SetAttribute("Treating", true)
@@ -618,14 +828,14 @@ treatFx.OnServerEvent:Connect(function(player, q, key, theta)
 	end
 end)
 
-treatDone.OnServerEvent:Connect(function(player)
+treatDone.OnServerInvoke = function(player)
 	for _, c in ipairs(clinics) do
 		if c.treater == player and c.occupant then
-			finishTreat(c, c.occupant ~= player)
-			return
+			return finishTreat(c, c.occupant ~= player)
 		end
 	end
-end)
+	return nil
+end
 
 -- 다시 태어나면 역할에 맞는 곳에서 시작, 다친 상태는 풀림
 onCharacter = function(player, character)
@@ -648,3 +858,311 @@ Players.PlayerRemoving:Connect(function(player)
 	immune[player] = nil
 	fxCount[player] = nil
 end)
+
+----------------------------------------------------------------
+-- 손님: 문 OPEN 이면 침대마다 한 명씩. 40초 안에 진찰 안 하면 화나서 감
+----------------------------------------------------------------
+local function gap(c)
+	local data = c.doctor and playerData[c.doctor]
+	local k = (data and data.upg.led) and 0.7 or 1
+	return (Config.CUSTOMER_GAP_MIN + math.random() * (Config.CUSTOMER_GAP_MAX - Config.CUSTOMER_GAP_MIN)) * k
+end
+
+local function fmt(sec)
+	sec = math.max(0, math.ceil(sec))
+	return string.format("%dm%02ds", math.floor(sec / 60), sec % 60)
+end
+
+local function setBedAttrs(bed)
+	if bed.mattress then
+		bed.mattress:SetAttribute("Customer", bed.cust)
+		bed.mattress:SetAttribute("Treating", bed.treating)
+	end
+end
+
+local function pickCustomer(c, b)
+	local data = playerData[c.doctor]
+	local xp = data and data.xp or 0
+	local other = c.beds[3 - b].cust
+	local pool = {}
+	for i, p in ipairs(Config.Patients) do
+		if Config.knowsTech(xp, p.fix) and i ~= other then
+			table.insert(pool, i)
+		end
+	end
+	if #pool == 0 then
+		for i, p in ipairs(Config.Patients) do
+			if Config.knowsTech(xp, p.fix) then
+				table.insert(pool, i)
+			end
+		end
+	end
+	return pool[math.random(1, math.max(1, #pool))] or 1
+end
+
+local function setTimer(bed, text, color)
+	local bb = bed.mattress and bed.mattress:FindFirstChild("Timer")
+	if not bb then
+		return
+	end
+	bb.Enabled = text ~= nil
+	if text then
+		local tl = bb:FindFirstChild("Text")
+		tl.Text = text
+		tl.TextColor3 = color or Color3.fromRGB(255, 244, 214)
+	end
+end
+
+task.spawn(function()
+	while true do
+		task.wait(0.25)
+		local now = workspace:GetServerTimeNow()
+		for _, c in ipairs(clinics) do
+			local nb = c.beds[2].mattress and 2 or 1
+			for b, bed in ipairs(c.beds) do
+				if not c.doctor or b > nb then
+					if bed.cust ~= 0 then
+						bed.cust = 0
+						bed.treating = false
+						setBedAttrs(bed)
+					end
+					setTimer(bed, nil)
+				else
+					if bed.cust ~= 0 then
+						if bed.treating then
+							-- 의사 화면이 멈췄을 때 대비
+							if os.clock() - (bed.started or 0) > 240 then
+								bed.cust = 0
+								bed.treating = false
+								bed.nextT = now + gap(c)
+								setBedAttrs(bed)
+								if b == 1 then
+									c.folder:SetAttribute("Busy", false)
+								end
+							end
+						elseif now > bed.untilT then
+							bed.cust = 0
+							bed.nextT = now + gap(c)
+							if bed.mattress then
+								bed.mattress:SetAttribute("LastLeave", "angry")
+							end
+							setBedAttrs(bed)
+							notify:FireClient(c.doctor, "CustomerLeft", b)
+						end
+					elseif c.open then
+						if bed.nextT == 0 then
+							bed.nextT = now + Config.CUSTOMER_FIRST + (b - 1) * 6
+						end
+						if now >= bed.nextT then
+							bed.cust = pickCustomer(c, b)
+							bed.untilT = now + Config.CUSTOMER_WALK + Config.CUSTOMER_WAIT
+							if bed.mattress then
+								bed.mattress:SetAttribute("LastLeave", "")
+							end
+							setBedAttrs(bed)
+							notify:FireClient(c.doctor, "CustomerArrived", b, bed.cust)
+						end
+					else
+						bed.nextT = 0
+					end
+					-- 침대 위 글자
+					if bed.cust ~= 0 then
+						if bed.treating then
+							setTimer(bed, "치료 중")
+						else
+							local left = math.min(Config.CUSTOMER_WAIT, bed.untilT - now)
+							setTimer(
+								bed,
+								"⏳ " .. math.max(0, math.ceil(left)) .. "s",
+								left < 10 and Color3.fromRGB(255, 110, 96) or nil
+							)
+						end
+					elseif c.open then
+						setTimer(bed, "다음 손님까지 " .. fmt(bed.nextT - now))
+					else
+						setTimer(bed, "CLOSED", Color3.fromRGB(255, 140, 120))
+					end
+				end
+			end
+		end
+	end
+end)
+
+-- 문 표지판 [F]: 원장만
+for _, c in ipairs(clinics) do
+	local prompt = c.folder:FindFirstChild("OpenPrompt", true)
+	if prompt then
+		prompt.Triggered:Connect(function(player)
+			if c.doctor == player then
+				setOpen(c, not c.open)
+			end
+		end)
+	end
+	setOpen(c, false)
+	applyClinic(c)
+end
+
+startCustomer.OnServerInvoke = function(player, b)
+	local c = clinicOfDoctor(player)
+	local bed = c and type(b) == "number" and c.beds[b]
+	if not bed or bed.cust == 0 or bed.treating then
+		return nil
+	end
+	if b == 1 and c.occupant then
+		return nil
+	end
+	bed.treating = true
+	bed.started = os.clock()
+	setBedAttrs(bed)
+	if b == 1 then
+		c.folder:SetAttribute("Busy", true)
+	end
+	return bed.cust
+end
+
+local function count(v, maxV)
+	return math.clamp(math.floor(tonumber(v) or 0), 0, maxV)
+end
+
+customerDone.OnServerInvoke = function(player, b, stats)
+	local c = clinicOfDoctor(player)
+	local bed = c and type(b) == "number" and c.beds[b]
+	if not bed or not bed.treating or bed.cust == 0 then
+		return nil
+	end
+	if os.clock() - (bed.started or 0) < 3 then
+		return nil
+	end
+	stats = type(stats) == "table" and stats or {}
+	local st = {
+		perfect = count(stats.perfect, 6),
+		soft = count(stats.soft, 20),
+		hurt = count(stats.hurt, 30),
+		wrong = count(stats.wrong, 30),
+	}
+	local p = Config.Patients[bed.cust]
+	local data = playerData[player]
+	local fee, xp, gems = Config.payFor(p.fix, st, data and data.upg.pharmacy)
+	if data then
+		data.cured = data.cured + 1
+	end
+	local up = reward(player, fee, xp, gems)
+	if up then
+		setBoard(c)
+	end
+	bed.cust = 0
+	bed.treating = false
+	bed.nextT = workspace:GetServerTimeNow() + gap(c)
+	if bed.mattress then
+		bed.mattress:SetAttribute("LastLeave", "done")
+	end
+	setBedAttrs(bed)
+	if b == 1 then
+		c.folder:SetAttribute("Busy", false)
+	end
+	if data then
+		task.spawn(save, player, data)
+	end
+	return { fee = fee, xp = xp, gems = gems, rankUp = up }
+end
+
+----------------------------------------------------------------
+-- 가게: 인테리어(💰 큰 공사, 💎 데코) / 보험사
+----------------------------------------------------------------
+onDataChanged = function(player)
+	syncAttrs(player)
+	local c = clinicOfDoctor(player)
+	if c then
+		applyClinic(c)
+	end
+	local data = playerData[player]
+	if data then
+		task.spawn(save, player, data)
+	end
+end
+
+shopRemote.OnServerInvoke = function(player, action, id)
+	local data = playerData[player]
+	if not data or type(action) ~= "string" or type(id) ~= "string" then
+		return false, "오류"
+	end
+	if action == "upgrade" then
+		local u = Config.UpgradeById[id]
+		if not u then
+			return false, "없는 상품"
+		end
+		if data.upg[id] then
+			return false, "이미 있음"
+		end
+		if data.money < u.price then
+			return false, "돈 부족"
+		end
+		data.money = data.money - u.price
+		data.upg[id] = true
+		onDataChanged(player)
+		return true, u.name .. " 완료"
+	elseif action == "decor" then
+		local d = Config.DecorById[id]
+		if not d then
+			return false, "없는 상품"
+		end
+		if d.gems > 0 and not data.owned[id] then
+			if data.gems < d.gems then
+				return false, "보석 부족"
+			end
+			data.gems = data.gems - d.gems
+			data.owned[id] = true
+		end
+		data.equip[d.slot] = id
+		onDataChanged(player)
+		return true, d.name .. " 장착"
+	elseif action == "insurance" then
+		local t = Config.InsuranceById[id]
+		local cur = Config.InsuranceById[data.ins] or Config.Insurance[1]
+		if not t then
+			return false, "없는 상품"
+		end
+		if t.index <= cur.index then
+			return false, "이미 더 좋은 보험"
+		end
+		if data.money < t.price then
+			return false, "돈 부족"
+		end
+		data.money = data.money - t.price
+		data.ins = id
+		onDataChanged(player)
+		return true, t.name .. " 가입"
+	end
+	return false, "오류"
+end
+
+-- 보험 의심도는 천천히 내려감
+task.spawn(function()
+	while true do
+		task.wait(1)
+		for _, p in ipairs(Players:GetPlayers()) do
+			local sus = p:GetAttribute("Suspicion") or 0
+			if sus > 0 then
+				p:SetAttribute("Suspicion", math.max(0, sus - Config.SUSPICION_DECAY))
+			end
+		end
+	end
+end)
+
+-- 보석 충전 (Developer Product)
+MarketplaceService.ProcessReceipt = function(info)
+	local player = Players:GetPlayerByUserId(info.PlayerId)
+	local data = player and playerData[player]
+	if not data then
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+	for _, prod in ipairs(Config.GemProducts) do
+		if prod.id == info.ProductId then
+			data.gems = data.gems + prod.gems
+			syncAttrs(player)
+			save(player, data)
+			return Enum.ProductPurchaseDecision.PurchaseGranted
+		end
+	end
+	return Enum.ProductPurchaseDecision.NotProcessedYet
+end

@@ -1,5 +1,5 @@
 <roblox version="4">
-<Item class="Workspace" referent="RBX00000020"><Properties><string name="Name">Workspace</string></Properties></Item>
+<Item class="Workspace" referent="RBX00000022"><Properties><string name="Name">Workspace</string></Properties></Item>
 <Item class="ReplicatedStorage" referent="RBX00000003"><Properties><string name="Name">ReplicatedStorage</string></Properties><Item class="Folder" referent="RBX00000002"><Properties><string name="Name">Shared</string></Properties><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">Config</string><ProtectedString name="Source"><![CDATA[-- 게임 전체에서 쓰는 수치와 데이터 (서버/클라이언트 공용)
 -- 조작 수치는 웹 프로토타입(docs/prototype/index.html)에서 그대로 가져옴
 
@@ -465,6 +465,154 @@ Config.Hazards = {
 		en = "I hurt my back lifting a heavy box.",
 	},
 }
+----------------------------------------------------------------
+-- 한의원 운영: 문 OPEN 이면 손님이 한 명씩 옴 (침대마다 1명)
+----------------------------------------------------------------
+Config.CUSTOMER_WAIT = 40 -- 침대 앞에 선 뒤 이 시간 안에 진찰 안 하면 화나서 감
+Config.CUSTOMER_WALK = 4 -- 문에서 침대까지 걸어오는 시간
+Config.CUSTOMER_GAP_MIN = 20 -- 다음 손님까지 (초, 랜덤)
+Config.CUSTOMER_GAP_MAX = 35
+Config.CUSTOMER_FIRST = 5 -- 문 연 직후 첫 손님
+
+-- 침대 b 번 배치 (2번 침대는 1번보다 +z 12)
+function Config.bedLayout(clinicIndex, b)
+	local L = Config.clinicLayout(clinicIndex)
+	local d = Vector3.new(0, 0, (b - 1) * 12)
+	L.bed = b
+	L.bedCenter = L.bedCenter + d
+	L.doctorSpot = L.doctorSpot + d
+	L.examCameraPos = L.examCameraPos + d
+	L.examCameraFocus = L.examCameraFocus + d
+	-- 손님이 서는 곳: 침대 발치(-x) 옆, 침대를 봄
+	L.standSpot = L.bedCenter + Vector3.new(-7.5, 0, 3.2)
+	L.door = Config.clinicOffset(clinicIndex) + Vector3.new(0, L.floorY, 8)
+	return L
+end
+
+-- 의술 (교정 미니게임 = 한의학 치료법). 배워야 그 부위 손님이 옴
+Config.Techniques = {
+	hold = { name = "지압", fee = 60 },
+	dial = { name = "침술", fee = 90 },
+	beat = { name = "부항", fee = 120 },
+	swing = { name = "추나요법", fee = 160 },
+	reflex = { name = "정골 교정", fee = 200 },
+}
+
+-- 의사 계급 (경험치 xp 기준). 계급마다 의술 하나씩 배움
+Config.Ranks = {
+	{ name = "실습생", xp = 0, tech = "hold" },
+	{ name = "인턴", xp = 40, tech = "dial" },
+	{ name = "레지던트", xp = 120, tech = "beat" },
+	{ name = "전문의", xp = 250, tech = "swing" },
+	{ name = "명의", xp = 450, tech = "reflex" },
+}
+
+function Config.rankOf(xp)
+	local r = 1
+	for i, rk in ipairs(Config.Ranks) do
+		if (xp or 0) >= rk.xp then
+			r = i
+		end
+	end
+	return r, Config.Ranks[r]
+end
+
+function Config.knowsTech(xp, tech)
+	local r = Config.rankOf(xp)
+	for i = 1, r do
+		if Config.Ranks[i].tech == tech then
+			return true
+		end
+	end
+	return false
+end
+
+function Config.techRank(tech)
+	for i, rk in ipairs(Config.Ranks) do
+		if rk.tech == tech then
+			return i, rk
+		end
+	end
+	return 1, Config.Ranks[1]
+end
+
+-- 진료비/경험치. stats = {perfect, soft, hurt, wrong}
+function Config.payFor(fix, stats, pharmacy)
+	local t = Config.Techniques[fix] or Config.Techniques.hold
+	local mistakes = (stats.hurt or 0) + (stats.wrong or 0)
+	local fee = t.fee + (stats.perfect or 0) * 10 - mistakes * 10
+	fee = math.max(20, fee)
+	if pharmacy then
+		fee = math.floor(fee * 1.5)
+	end
+	local xp = 10 + (stats.perfect or 0) * 2
+	local gems = mistakes == 0 and 1 or 0
+	return fee, xp, gems
+end
+
+-- 인테리어 가게: 큰 공사(돈 💰)
+Config.Upgrades = {
+	{ id = "led", name = "LED 간판", price = 800, desc = "손님 30% 더 자주" },
+	{ id = "bed2", name = "침대 추가", price = 1500, desc = "손님 2명 동시에" },
+	{ id = "pharmacy", name = "2층 약국", price = 3000, desc = "진료비 +50%" },
+}
+-- 데코(보석 💎). slot 마다 하나 장착
+Config.Decor = {
+	{ id = "bed_mint", slot = "bed", name = "민트 침대", gems = 0, color = "aad6c4", material = "Fabric" },
+	{ id = "bed_cherry", slot = "bed", name = "체리 침대", gems = 15, color = "d6505a", material = "Fabric" },
+	{ id = "bed_lavender", slot = "bed", name = "라벤더 침대", gems = 15, color = "b9a6e0", material = "Fabric" },
+	{ id = "bed_gold", slot = "bed", name = "황금 침대", gems = 40, color = "e6c25a", material = "Foil" },
+	{ id = "cab_wood", slot = "cabinet", name = "원목 약서랍장", gems = 0, color = "c49668", material = "Wood" },
+	{ id = "cab_ebony", slot = "cabinet", name = "흑단 약서랍장", gems = 20, color = "4a3428", material = "Wood" },
+	{ id = "cab_pearl", slot = "cabinet", name = "자개 약서랍장", gems = 50, color = "dfe8ee", material = "Marble" },
+	{ id = "part_ivory", slot = "partition", name = "아이보리 칸막이", gems = 0, color = "f0ece2", material = "SmoothPlastic" },
+	{ id = "part_hanji", slot = "partition", name = "한지 병풍", gems = 15, color = "f4e6c4", material = "Fabric" },
+	{ id = "part_bamboo", slot = "partition", name = "대나무 칸막이", gems = 30, color = "8fb36a", material = "Wood" },
+	{ id = "floor_wood", slot = "floor", name = "원목 바닥", gems = 0, color = "966842", material = "WoodPlanks" },
+	{ id = "floor_ondol", slot = "floor", name = "장판 바닥", gems = 20, color = "d9a862", material = "SmoothPlastic" },
+	{ id = "floor_marble", slot = "floor", name = "대리석 바닥", gems = 35, color = "e8e4dc", material = "Marble" },
+}
+Config.DecorById = {}
+Config.DecorDefault = {}
+for _, d in ipairs(Config.Decor) do
+	Config.DecorById[d.id] = d
+	if d.gems == 0 then
+		Config.DecorDefault[d.slot] = d.id
+	end
+end
+Config.UpgradeById = {}
+for _, u in ipairs(Config.Upgrades) do
+	Config.UpgradeById[u.id] = u
+end
+
+-- 보석 충전 상품 (Creator Dashboard 에서 만든 Developer Product id). 비어 있으면 충전 버튼 숨김
+Config.GemProducts = {
+	-- { id = 0, gems = 50, label = "💎 50" },
+}
+
+-- 환자용 의료보험. 치료 끝날 때마다 보험금. 너무 자주 타면 의심도↑ → 100 넘으면 지급 거절
+Config.Insurance = {
+	{ id = "none", name = "무보험", price = 0, payout = 0 },
+	{ id = "basic", name = "실속 보험", price = 120, payout = 40 },
+	{ id = "plus", name = "든든 보험", price = 600, payout = 150 },
+	{ id = "premium", name = "프리미엄 보험", price = 2500, payout = 450 },
+	{ id = "vip", name = "VIP 종합보험", price = 8000, payout = 1300 },
+}
+Config.InsuranceById = {}
+for i, t in ipairs(Config.Insurance) do
+	t.index = i
+	Config.InsuranceById[t.id] = t
+end
+Config.SUSPICION_PER_CLAIM = 30
+Config.SUSPICION_DECAY = 0.5 -- 초당
+Config.FIRST_HAZARD_BONUS = 40 -- 처음 찾은 위험
+
+-- 마을 가게 위치
+Config.Shops = {
+	interior = Vector3.new(-105, 0, 86),
+	insurance = Vector3.new(105, 0, 86),
+}
+
 -- 위험요소 겉모습용 무료 모델 (Creator Store). 서버가 InsertService 로 불러와 임시 도형 대신 씀
 -- 못 불러오면 임시 도형 그대로
 Config.HazardAssets = {
@@ -1063,6 +1211,9 @@ return Hazards
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local DataStoreService = game:GetService("DataStoreService")
+local ServerStorage = game:GetService("ServerStorage")
+local HttpService = game:GetService("HttpService")
+local MarketplaceService = game:GetService("MarketplaceService")
 
 -- 맵이 만들어지기 전에 캐릭터가 떨어지지 않도록 직접 스폰
 Players.CharacterAutoLoads = false
@@ -1074,9 +1225,6 @@ local Hazards = require(script.Parent:WaitForChild("Hazards"))
 
 local remotes = Instance.new("Folder")
 remotes.Name = "Remotes"
-local dayFinished = Instance.new("RemoteEvent")
-dayFinished.Name = "DayFinished"
-dayFinished.Parent = remotes
 -- 뼈소리 도감
 local getCollection = Instance.new("RemoteFunction")
 getCollection.Name = "GetCollection"
@@ -1096,7 +1244,10 @@ local requestBed = remote("RemoteEvent", "RequestBed")
 local startTreat = remote("RemoteFunction", "StartTreat")
 local doctorBusy = remote("RemoteEvent", "DoctorBusy")
 local treatFx = remote("RemoteEvent", "TreatFx")
-local treatDone = remote("RemoteEvent", "TreatDone")
+local treatDone = remote("RemoteFunction", "TreatDone")
+local startCustomer = remote("RemoteFunction", "StartCustomer")
+local customerDone = remote("RemoteFunction", "CustomerDone")
+local shopRemote = remote("RemoteFunction", "Shop")
 local notify = remote("RemoteEvent", "Notify") -- 서버 → 클라이언트 알림 (종류, ...)
 remotes.Parent = ReplicatedStorage
 
@@ -1113,7 +1264,20 @@ pcall(function()
 end)
 
 local function load(player)
-	local data = { cured = 0, bestStars = 0, collection = {}, hazards = {}, pbook = {} }
+	local data = {
+		cured = 0,
+		bestStars = 0,
+		collection = {},
+		hazards = {},
+		pbook = {},
+		money = 0,
+		gems = 0,
+		xp = 0,
+		upg = {}, -- 큰 인테리어 { led = true, ... }
+		owned = {}, -- 산 데코 { bed_gold = true }
+		equip = {}, -- 장착 데코 { bed = "bed_gold" }
+		ins = "none", -- 보험
+	}
 	if store then
 		local ok, saved = pcall(function()
 			return store:GetAsync("p_" .. player.UserId)
@@ -1121,6 +1285,34 @@ local function load(player)
 		if ok and type(saved) == "table" then
 			data.cured = tonumber(saved.cured) or 0
 			data.bestStars = tonumber(saved.bestStars) or 0
+			data.money = math.max(0, math.floor(tonumber(saved.money) or 0))
+			data.gems = math.max(0, math.floor(tonumber(saved.gems) or 0))
+			data.xp = math.max(0, math.floor(tonumber(saved.xp) or 0))
+			if type(saved.upg) == "table" then
+				for id, v in pairs(saved.upg) do
+					if v == true and Config.UpgradeById[id] then
+						data.upg[id] = true
+					end
+				end
+			end
+			if type(saved.owned) == "table" then
+				for id, v in pairs(saved.owned) do
+					if v == true and Config.DecorById[id] then
+						data.owned[id] = true
+					end
+				end
+			end
+			if type(saved.equip) == "table" then
+				for slot, id in pairs(saved.equip) do
+					local d = Config.DecorById[id]
+					if d and d.slot == slot and (d.gems == 0 or data.owned[id]) then
+						data.equip[slot] = id
+					end
+				end
+			end
+			if type(saved.ins) == "string" and Config.InsuranceById[saved.ins] then
+				data.ins = saved.ins
+			end
 			-- 도감: { [환자 id] = { [소리 key] = true } }
 			if type(saved.collection) == "table" then
 				for pid, sounds in pairs(saved.collection) do
@@ -1170,6 +1362,51 @@ end
 
 local playerData = {}
 local onCharacter -- 아래 멀티플레이 부분에서 정의
+local onDataChanged -- 의사면 한의원 모습 다시 적용 (아래에서 정의)
+
+----------------------------------------------------------------
+-- 돈 / 보석 / 경험치 (클라이언트는 player 속성으로 읽음)
+----------------------------------------------------------------
+local function syncAttrs(player)
+	local data = playerData[player]
+	if not data then
+		return
+	end
+	player:SetAttribute("Money", data.money)
+	player:SetAttribute("Gems", data.gems)
+	player:SetAttribute("XP", data.xp)
+	player:SetAttribute("Ins", data.ins)
+	player:SetAttribute("Upg", HttpService:JSONEncode(data.upg))
+	player:SetAttribute("Owned", HttpService:JSONEncode(data.owned))
+	player:SetAttribute("Equip", HttpService:JSONEncode(data.equip))
+	local ls = player:FindFirstChild("leaderstats")
+	if ls then
+		ls["치료"].Value = data.cured
+		ls["돈"].Value = data.money
+		local _, rk = Config.rankOf(data.xp)
+		ls["계급"].Value = rk.name
+	end
+end
+
+-- 돌려줌: 올라간 계급 이름 (없으면 nil)
+local function reward(player, money, xp, gems)
+	local data = playerData[player]
+	if not data then
+		return nil
+	end
+	local before = Config.rankOf(data.xp)
+	data.money = data.money + (money or 0)
+	data.xp = data.xp + (xp or 0)
+	data.gems = data.gems + (gems or 0)
+	local after, rk = Config.rankOf(data.xp)
+	local up = nil
+	if after > before then
+		up = rk.name
+		data.gems = data.gems + 10
+	end
+	syncAttrs(player)
+	return up
+end
 
 local function onPlayerAdded(player)
 	local data = load(player)
@@ -1181,11 +1418,14 @@ local function onPlayerAdded(player)
 	cured.Name = "치료"
 	cured.Value = data.cured
 	cured.Parent = stats
-	local best = Instance.new("IntValue")
-	best.Name = "최고별"
-	best.Value = data.bestStars
-	best.Parent = stats
+	local money = Instance.new("IntValue")
+	money.Name = "돈"
+	money.Parent = stats
+	local rank = Instance.new("StringValue")
+	rank.Name = "계급"
+	rank.Parent = stats
 	stats.Parent = player
+	syncAttrs(player)
 
 	-- 자동 스폰을 껐으므로 죽으면 직접 다시 스폰
 	player.CharacterAdded:Connect(function(character)
@@ -1215,35 +1455,6 @@ Players.PlayerRemoving:Connect(function(player)
 		save(player, data)
 	end
 	playerData[player] = nil
-end)
-
--- 클라이언트가 하루 진료(환자 5명)를 끝냈을 때
-local lastReport = {}
-dayFinished.OnServerEvent:Connect(function(player, stars, curedCount)
-	-- 간단한 검증: 값 범위와 너무 잦은 호출 막기
-	if type(stars) ~= "number" or type(curedCount) ~= "number" then
-		return
-	end
-	local now = os.clock()
-	if lastReport[player] and now - lastReport[player] < 20 then
-		return
-	end
-	lastReport[player] = now
-	stars = math.clamp(math.floor(stars), 1, 3)
-	curedCount = math.clamp(math.floor(curedCount), 0, 5)
-
-	local data = playerData[player]
-	if not data then
-		return
-	end
-	data.cured = data.cured + curedCount
-	data.bestStars = math.max(data.bestStars, stars)
-	local ls = player:FindFirstChild("leaderstats")
-	if ls then
-		ls["치료"].Value = data.cured
-		ls["최고별"].Value = data.bestStars
-	end
-	save(player, data)
 end)
 
 ----------------------------------------------------------------
@@ -1304,6 +1515,11 @@ for i, folder in ipairs(clinicFolders) do
 		treater = nil, -- 지금 치료 중인 사람 (의사 또는 혼자 치료하는 환자 본인)
 		keys = {}, -- 이번 치료에서 난 뼈소리
 		token = 0,
+		open = false,
+		beds = {
+			{ mattress = mattress, cust = 0, untilT = 0, nextT = 0, treating = false },
+			{ mattress = nil, cust = 0, untilT = 0, nextT = 0, treating = false },
+		},
 	}
 	folder:SetAttribute("Doctor", "")
 	folder:SetAttribute("DoctorId", 0)
@@ -1328,6 +1544,106 @@ local function setBoard(c)
 	local label = board and board:FindFirstChild("DoctorName", true)
 	if label then
 		label.Text = name and ("원장 " .. name) or "원장님 (NPC)"
+	end
+	-- 지붕 위 얼굴 프로필
+	local prof = c.folder:FindFirstChild("Profile", true)
+	if prof then
+		prof.Enabled = c.doctor ~= nil
+		if c.doctor then
+			local data = playerData[c.doctor]
+			local _, rk = Config.rankOf(data and data.xp or 0)
+			local face = prof:FindFirstChild("Face", true)
+			local nameLabel = prof:FindFirstChild("NameLabel", true)
+			if face then
+				face.Image = "rbxthumb://type=AvatarHeadShot&id=" .. c.doctor.UserId .. "&w=150&h=150"
+			end
+			if nameLabel then
+				nameLabel.Text = rk.name .. " " .. c.doctor.DisplayName
+			end
+		end
+	end
+end
+
+----------------------------------------------------------------
+-- 한의원 꾸미기: 큰 인테리어(침대 추가/약국/LED) + 데코 색
+----------------------------------------------------------------
+local function extrasOf(c)
+	local store = ServerStorage:FindFirstChild("ClinicExtras")
+	return store and store:FindFirstChild("Clinic" .. c.index)
+end
+
+local function placeExtra(c, name, on)
+	local store = extrasOf(c)
+	local inside = c.folder.Interior:FindFirstChild(name) or c.folder:FindFirstChild(name)
+	local stored = store and store:FindFirstChild(name)
+	if on and stored then
+		stored.Parent = name == "TreatmentBed2" and c.folder.Interior or c.folder
+	elseif not on and inside and store then
+		inside.Parent = store
+	end
+end
+
+local function paint(part, d, lighter)
+	if not part or not d then
+		return
+	end
+	local col = Color3.fromHex(d.color)
+	if lighter then
+		col = col:Lerp(Color3.new(1, 1, 1), 0.25)
+	end
+	part.Color = col
+	pcall(function()
+		part.Material = Enum.Material[d.material]
+	end)
+end
+
+local function applyClinic(c)
+	local data = c.doctor and playerData[c.doctor]
+	local upg = data and data.upg or {}
+	local equip = data and data.equip or {}
+	placeExtra(c, "LED", upg.led == true)
+	placeExtra(c, "TreatmentBed2", upg.bed2 == true)
+	placeExtra(c, "Pharmacy", upg.pharmacy == true)
+	local bed2 = c.folder.Interior:FindFirstChild("TreatmentBed2")
+	c.beds[2].mattress = bed2 and bed2:FindFirstChild("Mattress") or nil
+	if c.beds[2].mattress then
+		c.beds[2].mattress:SetAttribute("Clinic", c.index)
+	end
+	c.folder:SetAttribute("Beds", bed2 and 2 or 1)
+	local function pick(slot)
+		return Config.DecorById[equip[slot] or Config.DecorDefault[slot]]
+	end
+	local roots = { c.folder, extrasOf(c) }
+	for _, root in ipairs(roots) do
+		if root then
+			for _, d in ipairs(root:GetDescendants()) do
+				if d:IsA("BasePart") then
+					if d.Name == "Mattress" then
+						paint(d, pick("bed"))
+					elseif d.Name == "Partition" then
+						paint(d, pick("partition"))
+					elseif d.Name == "Floor" and d.Parent.Name == "Building" then
+						paint(d, pick("floor"))
+					elseif d.Parent.Name == "HerbCabinet" then
+						if d.Name == "Body" or d.Name == "Top" then
+							paint(d, pick("cabinet"))
+						elseif d.Name == "Drawer" then
+							paint(d, pick("cabinet"), true)
+						end
+					end
+				end
+			end
+		end
+	end
+end
+
+local function setOpen(c, open)
+	c.open = open
+	c.folder:SetAttribute("Open", open)
+	local label = c.folder:FindFirstChild("SignText", true)
+	if label then
+		label.Text = open and "OPEN" or "CLOSED"
+		label.TextColor3 = open and Color3.fromRGB(40, 160, 80) or Color3.fromRGB(200, 50, 40)
 	end
 end
 
@@ -1363,6 +1679,9 @@ local function injure(player, hazardId)
 	if data then
 		first = not data.hazards[hazardId]
 		data.hazards[hazardId] = true
+		if first then
+			reward(player, Config.FIRST_HAZARD_BONUS, 0, 0)
+		end
 		data.pbook[hazardId] = data.pbook[hazardId] or {}
 		data.pbook[hazardId][bone.key] = true
 	end
@@ -1491,21 +1810,39 @@ local function finishTreat(c, byDoctor)
 	standUp(patient, c)
 	local doctorName = byDoctor and c.doctor and c.doctor.DisplayName or nil
 	clearBed(c)
-	notify:FireClient(patient, "Healed", hid, keys, doctorName)
+	-- 보험금 (의심도 100 넘으면 거절)
 	local data = getData(patient)
+	local claim = nil
 	if data then
+		local tier = Config.InsuranceById[data.ins] or Config.Insurance[1]
+		if tier.payout > 0 then
+			local sus = patient:GetAttribute("Suspicion") or 0
+			if sus >= 100 then
+				claim = { tier = tier.name, amount = 0, denied = true }
+			else
+				claim = { tier = tier.name, amount = tier.payout }
+				patient:SetAttribute("Suspicion", sus + Config.SUSPICION_PER_CLAIM)
+				reward(patient, tier.payout, 0, 0)
+			end
+		end
 		task.spawn(save, patient, data)
 	end
+	notify:FireClient(patient, "Healed", hid, keys, doctorName, claim)
+	local result = nil
 	if byDoctor and c.doctor then
 		local dd = getData(c.doctor)
-		if dd then
+		if dd and hid then
 			dd.cured = dd.cured + 1
-			local ls = c.doctor:FindFirstChild("leaderstats")
-			if ls then
-				ls["치료"].Value = dd.cured
+			local h = Config.HazardById[hid]
+			local fee, xp, gems = Config.payFor(Config.Joints[h.joint].fix, { perfect = #keys }, dd.upg.pharmacy)
+			local up = reward(c.doctor, fee, xp, gems)
+			result = { fee = fee, xp = xp, gems = gems, rankUp = up }
+			if up then
+				setBoard(c)
 			end
 		end
 	end
+	return result
 end
 
 -- 의사 자리 내놓기
@@ -1516,7 +1853,18 @@ local function releaseDoctor(player)
 	end
 	c.doctor = nil
 	c.folder:SetAttribute("Busy", false)
+	setOpen(c, false)
+	for _, bed in ipairs(c.beds) do
+		bed.cust = 0
+		bed.treating = false
+		bed.nextT = 0
+		if bed.mattress then
+			bed.mattress:SetAttribute("Customer", 0)
+			bed.mattress:SetAttribute("Treating", false)
+		end
+	end
 	setBoard(c)
+	applyClinic(c)
 	if c.occupant then
 		if c.treater == player then
 			c.treater = nil
@@ -1555,6 +1903,8 @@ chooseRole.OnServerInvoke = function(player, role)
 				end
 				c.doctor = player
 				setBoard(c)
+				applyClinic(c)
+				setOpen(c, false)
 				player:SetAttribute("Role", "doctor")
 				player:SetAttribute("Clinic", c.index)
 				return true, c.index
@@ -1608,6 +1958,14 @@ startTreat.OnServerInvoke = function(player)
 	local info = injuries[c.occupant]
 	if not info then
 		return nil
+	end
+	-- 그 부위 의술을 배워야 치료 가능
+	local h = Config.HazardById[info.hazard]
+	local fix = Config.Joints[h.joint].fix
+	local dd = playerData[player]
+	if not Config.knowsTech(dd and dd.xp or 0, fix) then
+		local _, rk = Config.techRank(fix)
+		return { error = Config.Techniques[fix].name .. " 필요 · " .. rk.name .. "부터" }
 	end
 	c.treater = player
 	c.folder:SetAttribute("Treating", true)
@@ -1678,14 +2036,14 @@ treatFx.OnServerEvent:Connect(function(player, q, key, theta)
 	end
 end)
 
-treatDone.OnServerEvent:Connect(function(player)
+treatDone.OnServerInvoke = function(player)
 	for _, c in ipairs(clinics) do
 		if c.treater == player and c.occupant then
-			finishTreat(c, c.occupant ~= player)
-			return
+			return finishTreat(c, c.occupant ~= player)
 		end
 	end
-end)
+	return nil
+end
 
 -- 다시 태어나면 역할에 맞는 곳에서 시작, 다친 상태는 풀림
 onCharacter = function(player, character)
@@ -1708,12 +2066,321 @@ Players.PlayerRemoving:Connect(function(player)
 	immune[player] = nil
 	fxCount[player] = nil
 end)
+
+----------------------------------------------------------------
+-- 손님: 문 OPEN 이면 침대마다 한 명씩. 40초 안에 진찰 안 하면 화나서 감
+----------------------------------------------------------------
+local function gap(c)
+	local data = c.doctor and playerData[c.doctor]
+	local k = (data and data.upg.led) and 0.7 or 1
+	return (Config.CUSTOMER_GAP_MIN + math.random() * (Config.CUSTOMER_GAP_MAX - Config.CUSTOMER_GAP_MIN)) * k
+end
+
+local function fmt(sec)
+	sec = math.max(0, math.ceil(sec))
+	return string.format("%dm%02ds", math.floor(sec / 60), sec % 60)
+end
+
+local function setBedAttrs(bed)
+	if bed.mattress then
+		bed.mattress:SetAttribute("Customer", bed.cust)
+		bed.mattress:SetAttribute("Treating", bed.treating)
+	end
+end
+
+local function pickCustomer(c, b)
+	local data = playerData[c.doctor]
+	local xp = data and data.xp or 0
+	local other = c.beds[3 - b].cust
+	local pool = {}
+	for i, p in ipairs(Config.Patients) do
+		if Config.knowsTech(xp, p.fix) and i ~= other then
+			table.insert(pool, i)
+		end
+	end
+	if #pool == 0 then
+		for i, p in ipairs(Config.Patients) do
+			if Config.knowsTech(xp, p.fix) then
+				table.insert(pool, i)
+			end
+		end
+	end
+	return pool[math.random(1, math.max(1, #pool))] or 1
+end
+
+local function setTimer(bed, text, color)
+	local bb = bed.mattress and bed.mattress:FindFirstChild("Timer")
+	if not bb then
+		return
+	end
+	bb.Enabled = text ~= nil
+	if text then
+		local tl = bb:FindFirstChild("Text")
+		tl.Text = text
+		tl.TextColor3 = color or Color3.fromRGB(255, 244, 214)
+	end
+end
+
+task.spawn(function()
+	while true do
+		task.wait(0.25)
+		local now = workspace:GetServerTimeNow()
+		for _, c in ipairs(clinics) do
+			local nb = c.beds[2].mattress and 2 or 1
+			for b, bed in ipairs(c.beds) do
+				if not c.doctor or b > nb then
+					if bed.cust ~= 0 then
+						bed.cust = 0
+						bed.treating = false
+						setBedAttrs(bed)
+					end
+					setTimer(bed, nil)
+				else
+					if bed.cust ~= 0 then
+						if bed.treating then
+							-- 의사 화면이 멈췄을 때 대비
+							if os.clock() - (bed.started or 0) > 240 then
+								bed.cust = 0
+								bed.treating = false
+								bed.nextT = now + gap(c)
+								setBedAttrs(bed)
+								if b == 1 then
+									c.folder:SetAttribute("Busy", false)
+								end
+							end
+						elseif now > bed.untilT then
+							bed.cust = 0
+							bed.nextT = now + gap(c)
+							if bed.mattress then
+								bed.mattress:SetAttribute("LastLeave", "angry")
+							end
+							setBedAttrs(bed)
+							notify:FireClient(c.doctor, "CustomerLeft", b)
+						end
+					elseif c.open then
+						if bed.nextT == 0 then
+							bed.nextT = now + Config.CUSTOMER_FIRST + (b - 1) * 6
+						end
+						if now >= bed.nextT then
+							bed.cust = pickCustomer(c, b)
+							bed.untilT = now + Config.CUSTOMER_WALK + Config.CUSTOMER_WAIT
+							if bed.mattress then
+								bed.mattress:SetAttribute("LastLeave", "")
+							end
+							setBedAttrs(bed)
+							notify:FireClient(c.doctor, "CustomerArrived", b, bed.cust)
+						end
+					else
+						bed.nextT = 0
+					end
+					-- 침대 위 글자
+					if bed.cust ~= 0 then
+						if bed.treating then
+							setTimer(bed, "치료 중")
+						else
+							local left = math.min(Config.CUSTOMER_WAIT, bed.untilT - now)
+							setTimer(
+								bed,
+								"⏳ " .. math.max(0, math.ceil(left)) .. "s",
+								left < 10 and Color3.fromRGB(255, 110, 96) or nil
+							)
+						end
+					elseif c.open then
+						setTimer(bed, "다음 손님까지 " .. fmt(bed.nextT - now))
+					else
+						setTimer(bed, "CLOSED", Color3.fromRGB(255, 140, 120))
+					end
+				end
+			end
+		end
+	end
+end)
+
+-- 문 표지판 [F]: 원장만
+for _, c in ipairs(clinics) do
+	local prompt = c.folder:FindFirstChild("OpenPrompt", true)
+	if prompt then
+		prompt.Triggered:Connect(function(player)
+			if c.doctor == player then
+				setOpen(c, not c.open)
+			end
+		end)
+	end
+	setOpen(c, false)
+	applyClinic(c)
+end
+
+startCustomer.OnServerInvoke = function(player, b)
+	local c = clinicOfDoctor(player)
+	local bed = c and type(b) == "number" and c.beds[b]
+	if not bed or bed.cust == 0 or bed.treating then
+		return nil
+	end
+	if b == 1 and c.occupant then
+		return nil
+	end
+	bed.treating = true
+	bed.started = os.clock()
+	setBedAttrs(bed)
+	if b == 1 then
+		c.folder:SetAttribute("Busy", true)
+	end
+	return bed.cust
+end
+
+local function count(v, maxV)
+	return math.clamp(math.floor(tonumber(v) or 0), 0, maxV)
+end
+
+customerDone.OnServerInvoke = function(player, b, stats)
+	local c = clinicOfDoctor(player)
+	local bed = c and type(b) == "number" and c.beds[b]
+	if not bed or not bed.treating or bed.cust == 0 then
+		return nil
+	end
+	if os.clock() - (bed.started or 0) < 3 then
+		return nil
+	end
+	stats = type(stats) == "table" and stats or {}
+	local st = {
+		perfect = count(stats.perfect, 6),
+		soft = count(stats.soft, 20),
+		hurt = count(stats.hurt, 30),
+		wrong = count(stats.wrong, 30),
+	}
+	local p = Config.Patients[bed.cust]
+	local data = playerData[player]
+	local fee, xp, gems = Config.payFor(p.fix, st, data and data.upg.pharmacy)
+	if data then
+		data.cured = data.cured + 1
+	end
+	local up = reward(player, fee, xp, gems)
+	if up then
+		setBoard(c)
+	end
+	bed.cust = 0
+	bed.treating = false
+	bed.nextT = workspace:GetServerTimeNow() + gap(c)
+	if bed.mattress then
+		bed.mattress:SetAttribute("LastLeave", "done")
+	end
+	setBedAttrs(bed)
+	if b == 1 then
+		c.folder:SetAttribute("Busy", false)
+	end
+	if data then
+		task.spawn(save, player, data)
+	end
+	return { fee = fee, xp = xp, gems = gems, rankUp = up }
+end
+
+----------------------------------------------------------------
+-- 가게: 인테리어(💰 큰 공사, 💎 데코) / 보험사
+----------------------------------------------------------------
+onDataChanged = function(player)
+	syncAttrs(player)
+	local c = clinicOfDoctor(player)
+	if c then
+		applyClinic(c)
+	end
+	local data = playerData[player]
+	if data then
+		task.spawn(save, player, data)
+	end
+end
+
+shopRemote.OnServerInvoke = function(player, action, id)
+	local data = playerData[player]
+	if not data or type(action) ~= "string" or type(id) ~= "string" then
+		return false, "오류"
+	end
+	if action == "upgrade" then
+		local u = Config.UpgradeById[id]
+		if not u then
+			return false, "없는 상품"
+		end
+		if data.upg[id] then
+			return false, "이미 있음"
+		end
+		if data.money < u.price then
+			return false, "돈 부족"
+		end
+		data.money = data.money - u.price
+		data.upg[id] = true
+		onDataChanged(player)
+		return true, u.name .. " 완료"
+	elseif action == "decor" then
+		local d = Config.DecorById[id]
+		if not d then
+			return false, "없는 상품"
+		end
+		if d.gems > 0 and not data.owned[id] then
+			if data.gems < d.gems then
+				return false, "보석 부족"
+			end
+			data.gems = data.gems - d.gems
+			data.owned[id] = true
+		end
+		data.equip[d.slot] = id
+		onDataChanged(player)
+		return true, d.name .. " 장착"
+	elseif action == "insurance" then
+		local t = Config.InsuranceById[id]
+		local cur = Config.InsuranceById[data.ins] or Config.Insurance[1]
+		if not t then
+			return false, "없는 상품"
+		end
+		if t.index <= cur.index then
+			return false, "이미 더 좋은 보험"
+		end
+		if data.money < t.price then
+			return false, "돈 부족"
+		end
+		data.money = data.money - t.price
+		data.ins = id
+		onDataChanged(player)
+		return true, t.name .. " 가입"
+	end
+	return false, "오류"
+end
+
+-- 보험 의심도는 천천히 내려감
+task.spawn(function()
+	while true do
+		task.wait(1)
+		for _, p in ipairs(Players:GetPlayers()) do
+			local sus = p:GetAttribute("Suspicion") or 0
+			if sus > 0 then
+				p:SetAttribute("Suspicion", math.max(0, sus - Config.SUSPICION_DECAY))
+			end
+		end
+	end
+end)
+
+-- 보석 충전 (Developer Product)
+MarketplaceService.ProcessReceipt = function(info)
+	local player = Players:GetPlayerByUserId(info.PlayerId)
+	local data = player and playerData[player]
+	if not data then
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+	for _, prod in ipairs(Config.GemProducts) do
+		if prod.id == info.ProductId then
+			data.gems = data.gems + prod.gems
+			syncAttrs(player)
+			save(player, data)
+			return Enum.ProductPurchaseDecision.PurchaseGranted
+		end
+	end
+	return Enum.ProductPurchaseDecision.NotProcessedYet
+end
 ]]></ProtectedString></Properties></Item>
 <Item class="ModuleScript" referent="RBX00000006"><Properties><string name="Name">MapBuilder</string><ProtectedString name="Source"><![CDATA[-- 한의원 맵을 코드로 만든다. (스튜디오에서 직접 꾸미고 싶으면
 -- 플레이 중 생성된 workspace.Clinic 을 복사해 붙여넣고 이 스크립트를 끄면 됨)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
+local ServerStorage = game:GetService("ServerStorage")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 local L = Config.Layout
@@ -1891,11 +2558,12 @@ local function herbCabinet(parent)
 	return model
 end
 
-local function treatmentBed(parent)
+local function treatmentBed(parent, b)
+	b = b or 1
 	local model = Instance.new("Model")
-	model.Name = "TreatmentBed"
+	model.Name = b == 1 and "TreatmentBed" or ("TreatmentBed" .. b)
 	model.Parent = parent
-	local c, s = L.bedCenter, L.bedSize
+	local c, s = L.bedCenter + Vector3.new(0, 0, (b - 1) * 12), L.bedSize
 	local f = L.floorY
 	-- 다리 4개
 	for _, sx in ipairs({ -1, 1 }) do
@@ -1953,6 +2621,34 @@ local function treatmentBed(parent)
 	prompt.MaxActivationDistance = 12
 	prompt.RequiresLineOfSight = false
 	prompt.Parent = mattress
+	mattress:SetAttribute("Bed", b)
+	-- 침대 위 타이머 (다음 손님까지 / 기다리는 시간). 서버가 글자를 바꿈
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "Timer"
+	bb.Size = UDim2.fromOffset(220, 46)
+	bb.StudsOffset = Vector3.new(0, 6, 0)
+	bb.MaxDistance = 80
+	bb.Enabled = false
+	bb.Parent = mattress
+	local tl = Instance.new("TextLabel")
+	tl.Name = "Text"
+	tl.Size = UDim2.fromScale(1, 1)
+	tl.BackgroundColor3 = Color3.fromRGB(24, 28, 34)
+	tl.BackgroundTransparency = 0.2
+	tl.TextColor3 = Color3.fromRGB(255, 244, 214)
+	tl.Font = Enum.Font.GothamBold
+	tl.TextScaled = true
+	tl.Text = ""
+	tl.Parent = bb
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 12)
+	corner.Parent = tl
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0, 8)
+	pad.PaddingRight = UDim.new(0, 8)
+	pad.PaddingTop = UDim.new(0, 4)
+	pad.PaddingBottom = UDim.new(0, 4)
+	pad.Parent = tl
 	-- 옆 작은 탁자
 	block(model, "SideTable", Vector3.new(2.4, 3, 2.4), c.X - s.X / 2 - 2, f, c.Z - 0.5, WOOD, Enum.Material.Wood)
 	part(model, {
@@ -2054,6 +2750,68 @@ local function buildClinic(i)
 	block(building, "CrossBox", Vector3.new(5, 5, 0.8), 0, 16.6, 11.4, Color3.fromRGB(250, 250, 250))
 	block(building, "CrossV", Vector3.new(1.3, 4, 0.3), 0, 17.1, 11.9, Color3.fromRGB(210, 40, 40), Enum.Material.Neon)
 	block(building, "CrossH", Vector3.new(4, 1.3, 0.3), 0, 18.45, 11.9, Color3.fromRGB(210, 40, 40), Enum.Material.Neon)
+	-- 문 표지판 OPEN / CLOSED (의사가 [E]로 바꿈)
+	local doorSign = block(building, "DoorSign", Vector3.new(3.4, 1.6, 0.25), 6.6, 4.2, 11.1, Color3.fromRGB(250, 246, 236))
+	local signText = surfaceText(doorSign, Enum.NormalId.Back, "CLOSED", Color3.fromRGB(200, 50, 40))
+	signText.Name = "SignText"
+	local openPrompt = Instance.new("ProximityPrompt")
+	openPrompt.Name = "OpenPrompt"
+	openPrompt.ActionText = "OPEN / CLOSE"
+	openPrompt.ObjectText = "문 표지판"
+	openPrompt.KeyboardKeyCode = Enum.KeyCode.F
+	openPrompt.HoldDuration = 0
+	openPrompt.MaxActivationDistance = 10
+	openPrompt.RequiresLineOfSight = false
+	openPrompt.Parent = doorSign
+	-- 지붕 위 원장 얼굴 프로필
+	local anchor = part(building, {
+		Name = "ProfileAnchor",
+		Size = Vector3.new(1, 1, 1),
+		Position = Vector3.new(0, 25, 8),
+		Transparency = 1,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+	})
+	local prof = Instance.new("BillboardGui")
+	prof.Name = "Profile"
+	prof.Size = UDim2.fromScale(9, 10.5)
+	prof.LightInfluence = 0
+	prof.MaxDistance = 400
+	prof.Enabled = false
+	prof.Parent = anchor
+	local frame = Instance.new("Frame")
+	frame.Size = UDim2.fromScale(1, 0.78)
+	frame.BackgroundColor3 = Color3.fromRGB(255, 252, 244)
+	frame.Parent = prof
+	local fc = Instance.new("UICorner")
+	fc.CornerRadius = UDim.new(0.5, 0)
+	fc.Parent = frame
+	local st = Instance.new("UIStroke")
+	st.Color = Color3.fromRGB(46, 110, 86)
+	st.Thickness = 4
+	st.Parent = frame
+	local face = Instance.new("ImageLabel")
+	face.Name = "Face"
+	face.Size = UDim2.fromScale(1, 1)
+	face.BackgroundTransparency = 1
+	face.Parent = frame
+	local fc2 = Instance.new("UICorner")
+	fc2.CornerRadius = UDim.new(0.5, 0)
+	fc2.Parent = face
+	local nm = Instance.new("TextLabel")
+	nm.Name = "NameLabel"
+	nm.Position = UDim2.fromScale(0, 0.8)
+	nm.Size = UDim2.fromScale(1, 0.2)
+	nm.BackgroundColor3 = Color3.fromRGB(46, 110, 86)
+	nm.TextColor3 = Color3.new(1, 1, 1)
+	nm.Font = Enum.Font.GothamBold
+	nm.TextScaled = true
+	nm.Parent = prof
+	local nc = Instance.new("UICorner")
+	nc.CornerRadius = UDim.new(0.3, 0)
+	nc.Parent = nm
+
 	-- 원장 이름판 (서버가 의사 이름으로 바꿈)
 	local board = block(building, "DoctorBoard", Vector3.new(10, 1.6, 0.4), 11, 7.6, 11.2, Color3.fromRGB(250, 246, 236))
 	local boardText = surfaceText(board, Enum.NormalId.Back, "원장님 (NPC)", Color3.fromRGB(60, 40, 30))
@@ -2097,16 +2855,44 @@ local function buildClinic(i)
 		block(interior, "SeatBack", Vector3.new(0.5, 2.4, 2.4), 28.9, f + 1.8, z, Color3.fromRGB(100, 140, 130))
 	end
 
-	-- 바닥에 줄 서는 자리 표시
-	for k, pos in ipairs(L.queue) do
-		part(interior, {
-			Name = "QueueMark" .. k,
-			Size = Vector3.new(2.6, 0.05, 2.6),
-			Position = pos + Vector3.new(0, 0.03, 0),
-			Color = Color3.fromRGB(230, 200, 120),
-			CanCollide = false,
-			CastShadow = false,
+	-- 업그레이드로 생기는 것들 (평소엔 ServerStorage 에 보관)
+	local extras = Instance.new("Folder")
+	extras.Name = "Extras"
+	extras.Parent = root
+	treatmentBed(extras, 2)
+	-- 2층 약국
+	local ph = Instance.new("Model")
+	ph.Name = "Pharmacy"
+	ph.Parent = extras
+	block(ph, "PhFloor", Vector3.new(40, 0.6, 30), 0, 16.5, -18, Color3.fromRGB(200, 186, 160))
+	block(ph, "PhWallF", Vector3.new(40, 9, 0.8), 0, 17, -3.4, Color3.fromRGB(226, 236, 226), Enum.Material.Plaster)
+	block(ph, "PhWallB", Vector3.new(40, 9, 0.8), 0, 17, -32.6, Color3.fromRGB(226, 236, 226), Enum.Material.Plaster)
+	block(ph, "PhWallL", Vector3.new(0.8, 9, 30), -19.6, 17, -18, Color3.fromRGB(226, 236, 226), Enum.Material.Plaster)
+	block(ph, "PhWallR", Vector3.new(0.8, 9, 30), 19.6, 17, -18, Color3.fromRGB(226, 236, 226), Enum.Material.Plaster)
+	block(ph, "PhRoof", Vector3.new(42, 0.8, 32), 0, 26, -18, Color3.fromRGB(70, 110, 90))
+	for _, x in ipairs({ -12, 12 }) do
+		part(ph, {
+			Name = "PhWindow",
+			Size = Vector3.new(7, 4, 0.2),
+			Position = Vector3.new(x, 21.5, -2.95),
+			Color = Color3.fromRGB(170, 210, 230),
+			Material = Enum.Material.Glass,
+			Transparency = 0.3,
 		})
+	end
+	local phSign = block(ph, "PhSign", Vector3.new(10, 3, 0.5), 0, 20, -2.8, Color3.fromRGB(40, 120, 80))
+	surfaceText(phSign, Enum.NormalId.Back, "약 국", Color3.fromRGB(255, 255, 255))
+	block(ph, "PhCrossV", Vector3.new(1, 3.4, 0.3), -7.5, 19.8, -2.6, Color3.fromRGB(60, 220, 120), Enum.Material.Neon)
+	block(ph, "PhCrossH", Vector3.new(3.4, 1, 0.3), -7.5, 21, -2.6, Color3.fromRGB(60, 220, 120), Enum.Material.Neon)
+	-- LED 간판 테두리
+	local led = Instance.new("Model")
+	led.Name = "LED"
+	led.Parent = extras
+	for _, y in ipairs({ 10.5, 15.1 }) do
+		block(led, "LedBar", Vector3.new(23, 0.35, 0.3), 0, y, 11.9, Color3.fromRGB(255, 120, 200), Enum.Material.Neon)
+	end
+	for _, x in ipairs({ -11.4, 11.4 }) do
+		block(led, "LedBar", Vector3.new(0.35, 4.6, 0.3), x, 10.5, 11.9, Color3.fromRGB(255, 120, 200), Enum.Material.Neon)
 	end
 
 	-- 칸막이 (진료 공간)
@@ -2141,6 +2927,11 @@ local function buildClinic(i)
 			d.CFrame = d.CFrame + offset
 		end
 	end
+	local store = ServerStorage:FindFirstChild("ClinicExtras") or Instance.new("Folder")
+	store.Name = "ClinicExtras"
+	store.Parent = ServerStorage
+	extras.Name = "Clinic" .. i
+	extras.Parent = store
 	root.Parent = workspace
 	return root
 end
@@ -2223,6 +3014,31 @@ local function buildTown()
 	}) do
 		tree(root, pos[1], pos[2])
 	end
+
+	-- 가게: 인테리어 가게(의사), 보험사(환자)
+	local function shop(kind, pos, title, color)
+		local m = Instance.new("Model")
+		m.Name = "Shop_" .. kind
+		m.Parent = root
+		block(m, "Body", Vector3.new(20, 10, 14), pos.X, 0, pos.Z, color, Enum.Material.Plaster)
+		block(m, "Roof", Vector3.new(22, 1, 16), pos.X, 10, pos.Z, Color3.fromRGB(70, 60, 56))
+		local sign = block(m, "Sign", Vector3.new(14, 3, 0.6), pos.X, 6.5, pos.Z - 7.3, Color3.fromRGB(40, 44, 52))
+		surfaceText(sign, Enum.NormalId.Front, title, Color3.fromRGB(255, 236, 170))
+		block(m, "Door", Vector3.new(4, 6, 0.3), pos.X, 0, pos.Z - 7.1, Color3.fromRGB(120, 80, 50), Enum.Material.Wood)
+		local counter = block(m, "Counter", Vector3.new(6, 3, 2), pos.X, 0, pos.Z - 10, WOOD_LIGHT, Enum.Material.Wood)
+		local pr = Instance.new("ProximityPrompt")
+		pr.Name = "ShopPrompt"
+		pr.ActionText = "들어가기"
+		pr.ObjectText = title
+		pr.KeyboardKeyCode = Enum.KeyCode.E
+		pr.HoldDuration = 0
+		pr.MaxActivationDistance = 10
+		pr.RequiresLineOfSight = false
+		pr.Parent = counter
+		counter:SetAttribute("Shop", kind)
+	end
+	shop("interior", Config.Shops.interior, "인테리어 가게", Color3.fromRGB(236, 214, 190))
+	shop("insurance", Config.Shops.insurance, "보험사", Color3.fromRGB(196, 214, 236))
 
 	local spawn = Instance.new("SpawnLocation")
 	spawn.Name = "Spawn"
@@ -2387,7 +3203,7 @@ return PatientFactory
 ]]></ProtectedString></Properties></Item>
 </Item>
 </Item>
-<Item class="StarterPlayer" referent="RBX0000001F"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX0000001E"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX0000001D"><Properties><string name="Name">Client</string></Properties><Item class="ModuleScript" referent="RBX0000000A"><Properties><string name="Name">CamCtl</string><ProtectedString name="Source"><![CDATA[-- 진찰/교정 때 쓰는 고정 카메라 + 흔들림
+<Item class="StarterPlayer" referent="RBX00000021"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX00000020"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX0000001F"><Properties><string name="Name">Client</string></Properties><Item class="ModuleScript" referent="RBX0000000A"><Properties><string name="Name">CamCtl</string><ProtectedString name="Source"><![CDATA[-- 진찰/교정 때 쓰는 고정 카메라 + 흔들림
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -3285,7 +4101,137 @@ end
 
 return Collection
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX0000000C"><Properties><string name="Name">Hud</string><ProtectedString name="Source"><![CDATA[-- 화면 UI (상단 칩/대기열, 하단 힌트, 환자 말풍선, 카드, 효과)
+<Item class="ModuleScript" referent="RBX0000000C"><Properties><string name="Name">Customers</string><ProtectedString name="Source"><![CDATA[-- 한의원 손님(NPC) 보여주기: 서버가 침대 Mattress 의 Customer 속성을 정하면
+-- 모든 플레이어 화면에서 손님이 문으로 들어와 침대 옆에 서고, 화나면 💢 하고 나감
+-- 진찰하는 의사는 Customers.take 로 그 손님을 넘겨받아 직접 다룸
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local PatientCtl = require(script.Parent:WaitForChild("PatientCtl"))
+
+local Customers = {}
+
+local entries = {} -- ["i:b"] = { ctl, cust, L, taken, lying }
+
+local function mattressOf(i, b)
+	local folder = workspace:FindFirstChild("Clinic" .. i)
+	local interior = folder and folder:FindFirstChild("Interior")
+	local bed = interior and interior:FindFirstChild(b == 1 and "TreatmentBed" or ("TreatmentBed" .. b))
+	return bed and bed:FindFirstChild("Mattress")
+end
+Customers.mattressOf = mattressOf
+
+local function bubble(ctl, text)
+	local head = ctl.model:FindFirstChild("Head")
+	if not head then
+		return
+	end
+	local bb = Instance.new("BillboardGui")
+	bb.Size = UDim2.fromOffset(200, 40)
+	bb.StudsOffset = Vector3.new(0, 2.4, 0)
+	bb.Adornee = head
+	bb.Parent = head
+	local t = Instance.new("TextLabel")
+	t.Size = UDim2.fromScale(1, 1)
+	t.BackgroundColor3 = Color3.new(1, 1, 1)
+	t.TextColor3 = Color3.fromRGB(200, 40, 30)
+	t.Font = Enum.Font.GothamBold
+	t.TextScaled = true
+	t.Text = text
+	t.Parent = bb
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, 10)
+	c.Parent = t
+end
+
+local function leave(e, how)
+	local ctl = e.ctl
+	if not ctl.model or not ctl.model.Parent then
+		return
+	end
+	if e.lying then
+		ctl:standFacing(e.L.standSpot, e.L.door)
+	end
+	if how == "angry" then
+		bubble(ctl, "💢 너무 오래 기다렸잖아요!")
+	end
+	local door = e.L.door
+	ctl:walkPath({ Vector3.new(door.X, door.Y, door.Z - 4), door, door + Vector3.new(0, 0, 8) }, 9, function()
+		ctl:destroy()
+	end)
+end
+
+local function spawnFor(i, b, cust)
+	local L = Config.bedLayout(i, b)
+	local ctl = PatientCtl.spawn(cust, L)
+	if not ctl then
+		return nil
+	end
+	ctl.humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	local door = L.door
+	ctl:standFacing(door + Vector3.new(0, 0, 4), L.standSpot)
+	ctl:walkPath({ Vector3.new(door.X, door.Y, door.Z - 4), L.standSpot }, 7, function()
+		ctl:standFacing(L.standSpot, L.bedCenter)
+	end)
+	return { ctl = ctl, cust = cust, L = L }
+end
+
+local function step()
+	for i = 1, Config.CLINIC_COUNT do
+		for b = 1, 2 do
+			local key = i .. ":" .. b
+			local m = mattressOf(i, b)
+			local cust = m and m:GetAttribute("Customer") or 0
+			local e = entries[key]
+			if e and e.taken then
+				-- 의사가 진찰 중 (끝나면 의사 쪽에서 모델을 없앰)
+				if cust == 0 then
+					entries[key] = nil
+				end
+			else
+				if e and e.cust ~= cust then
+					leave(e, m and m:GetAttribute("LastLeave") or "")
+					entries[key] = nil
+					e = nil
+				end
+				if not e and cust ~= 0 then
+					e = spawnFor(i, b, cust)
+					entries[key] = e
+				end
+				if e and m and m:GetAttribute("Treating") and not e.lying then
+					-- 다른 사람 화면: 진찰 중인 손님은 침대에 누움
+					e.lying = true
+					e.ctl:layOnBed()
+				end
+			end
+		end
+	end
+end
+
+function Customers.start()
+	task.spawn(function()
+		while true do
+			pcall(step)
+			task.wait(0.2)
+		end
+	end)
+end
+
+-- 진찰 시작: 이 손님은 이제 의사 화면이 직접 움직임
+function Customers.take(i, b)
+	local e = entries[i .. ":" .. b]
+	if not e then
+		return nil
+	end
+	e.taken = true
+	e.ctl.moveToken = e.ctl.moveToken + 1
+	return e.ctl
+end
+
+return Customers
+]]></ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX0000000D"><Properties><string name="Name">Hud</string><ProtectedString name="Source"><![CDATA[-- 화면 UI (상단 칩/대기열, 하단 힌트, 환자 말풍선, 카드, 효과)
 -- ScreenGui.IgnoreGuiInset = true 이므로 UI 좌표 = 뷰포트(마우스) 좌표
 
 local Util = require(script.Parent:WaitForChild("Util"))
@@ -3555,6 +4501,33 @@ end
 function Hud.setQueue(text)
 	queueLabel.Visible = text ~= nil
 	queueLabel.Text = text or ""
+end
+
+-- 지갑 (💰 / 💎 / 계급 등). 오른쪽 위, 큐 라벨 아래
+local walletLabel = nil
+function Hud.setWallet(text)
+	if not walletLabel then
+		walletLabel = new("TextLabel", {
+			Name = "Wallet",
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -16, 0, 104),
+			Size = UDim2.new(0, 0, 0, 30),
+			AutomaticSize = Enum.AutomaticSize.X,
+			BackgroundColor3 = Color3.fromRGB(60, 46, 30),
+			BackgroundTransparency = 0.1,
+			TextColor3 = Color3.fromRGB(255, 226, 150),
+			Font = FONT,
+			TextSize = 15,
+			Text = "",
+			Visible = false,
+			Parent = gui,
+		}, {
+			Util.corner(15),
+			new("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }),
+		})
+	end
+	walletLabel.Visible = text ~= nil
+	walletLabel.Text = text or ""
 end
 
 function Hud.setHint(text)
@@ -3870,7 +4843,7 @@ end
 
 return Hud
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX0000000D"><Properties><string name="Name">InjuryPose</string><ProtectedString name="Source"><![CDATA[-- 다친 플레이어 아바타의 관절 꺾기 (모든 클라이언트가 각자 그림)
+<Item class="ModuleScript" referent="RBX0000000E"><Properties><string name="Name">InjuryPose</string><ProtectedString name="Source"><![CDATA[-- 다친 플레이어 아바타의 관절 꺾기 (모든 클라이언트가 각자 그림)
 -- 서버가 player 속성 Injury(위험 id), InjuryTheta(남은 틀어짐 도)를 정하면
 -- 매 프레임 애니메이션이 정한 Transform 위에 꺾임을 덧씌움 → 걸을 때도, 누워 있을 때도 보임
 
@@ -3993,10 +4966,11 @@ end
 
 return InjuryPose
 ]]></ProtectedString></Properties></Item>
-<Item class="LocalScript" referent="RBX0000000E"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[-- 클라이언트 시작점: 게임 흐름
+<Item class="LocalScript" referent="RBX0000000F"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[-- 클라이언트 시작점: 게임 흐름
 -- 타이틀 → 역할 고르기
---   의사: 한의원(1인칭) → 진찰/아픈 곳 찾기 → 교정 → 결과 → 다음 환자 → 별점
---         다친 플레이어가 침대에 누우면 그 환자를 먼저 진찰
+--   의사: 한의원 배정 → 문 표지판 OPEN → 손님이 한 명씩 옴(Customers.lua) → 침대 [E] 진찰
+--         → 아픈 곳 찾기 → 교정(의술) → 진료비/경험치 → 계급 오르면 새 의술
+--         다친 플레이어가 침대에 누우면 그 환자 먼저
 --   환자: PatientMode.lua (마을에서 위험 찾기 → 다침 → 침대 → 치료)
 
 local Players = game:GetService("Players")
@@ -4020,6 +4994,8 @@ local Collection = require(script.Parent:WaitForChild("Collection"))
 local RoleSelect = require(script.Parent:WaitForChild("RoleSelect"))
 local PatientMode = require(script.Parent:WaitForChild("PatientMode"))
 local InjuryPose = require(script.Parent:WaitForChild("InjuryPose"))
+local Customers = require(script.Parent:WaitForChild("Customers"))
+local Shop = require(script.Parent:WaitForChild("Shop"))
 InjuryPose.start()
 
 -- 교정 방식들 (Config.Patients[n].fix 이름 → 모듈)
@@ -4048,26 +5024,37 @@ local function setControls(on)
 	end
 end
 
-local N = #Config.Patients
 local state = "title"
 local role = nil -- "doctor" | "patient"
 local myClinic = nil -- 의사가 맡은 한의원 번호
 local clinicFolder = nil
 local treatingPlayer = nil -- 지금 진찰 중인 플레이어 환자 정보
-local cur = 1 -- 지금(다음) 진료할 환자 번호
-local patients = {} -- index → PatientCtl
-local total = { perfect = 0, soft = 0, hurt = 0, wrong = 0 }
+local examBed = 1 -- 지금 진찰 중인 침대
 local guided = false
 
 local function remote(name)
 	return ReplicatedStorage:WaitForChild("Remotes"):WaitForChild(name)
 end
 
--- 침대에 다친 플레이어가 누워 있나
+-- 1번 침대에 다친 플레이어가 누워 있나
 local function occupantWaiting()
 	return clinicFolder ~= nil
 		and (clinicFolder:GetAttribute("Occupant") or 0) ~= 0
 		and not clinicFolder:GetAttribute("Treating")
+end
+
+-- 침대 앞에 손님이 서 있나
+local function customerWaiting()
+	if not myClinic then
+		return false
+	end
+	for b = 1, 2 do
+		local m = Customers.mattressOf(myClinic, b)
+		if m and (m:GetAttribute("Customer") or 0) ~= 0 and not m:GetAttribute("Treating") then
+			return true
+		end
+	end
+	return false
 end
 
 local function character()
@@ -4076,36 +5063,8 @@ local function character()
 end
 
 ----------------------------------------------------------------
--- 환자 줄 세우기
-----------------------------------------------------------------
-local function spawnPatients()
-	for _, p in pairs(patients) do
-		p:destroy()
-	end
-	patients = {}
-	for i = 1, N do
-		local p = PatientCtl.spawn(i)
-		if p then
-			patients[i] = p
-			p:placeInQueue(i, true)
-		end
-	end
-end
-
-local function shiftQueue()
-	for i = cur, N do
-		local p = patients[i]
-		if p then
-			p:placeInQueue(i - cur + 1, false)
-		end
-	end
-end
-
-----------------------------------------------------------------
 -- 한의원 (1인칭으로 돌아다니기)
 ----------------------------------------------------------------
-local bedPrompt = nil
-
 local function enterClinic()
 	state = "clinic"
 	CamCtl.exit()
@@ -4113,18 +5072,20 @@ local function enterClinic()
 	Hud.hideBubble()
 	Hud.hideFixButton()
 	Hud.setStatus(nil)
-	Hud.setChip("CLINIC · 한의원")
+	Hud.setChip("CLINIC · 한의원 " .. tostring(myClinic) .. "호점")
 	Collection.setEnabled(true)
-	Hud.setQueue("대기 환자 " .. math.max(0, N - cur + 1) .. "명")
+	local open = clinicFolder and clinicFolder:GetAttribute("Open")
+	Hud.setQueue(open and "OPEN · 영업 중" or "CLOSED · 문 닫음")
 	if occupantWaiting() then
-		Hud.setHint("다친 플레이어 대기 중 · 침대 옆에서 [E]")
+		Hud.setHint("다친 플레이어 대기 중 · 1번 침대 옆에서 [E]")
+	elseif customerWaiting() then
+		Hud.setHint("손님 대기 중 · 침대 옆에서 [E] · 40초 지나면 화나서 감")
+	elseif open then
+		Hud.setHint("손님 기다리는 중 · 남은 시간은 침대 위에")
 	else
-		Hud.setHint("침대 옆에서 [E] · 다음 환자")
+		Hud.setHint("문 옆 표지판 [F] · OPEN 하면 손님이 옴")
 	end
 	treatingPlayer = nil
-	pcall(function()
-		remote("DoctorBusy"):FireServer(false)
-	end)
 	if not guided then
 		guided = true
 		setControls(false)
@@ -4142,17 +5103,24 @@ end
 local stats = nil
 local startFix, showResult, setupExam, runSearch
 
-local function startExam()
+local function startExam(b)
 	if state ~= "clinic" then
 		return
 	end
+	b = b or 1
 	local patient = nil
-	if occupantWaiting() then
+	state = "exam"
+	if b == 1 and occupantWaiting() then
 		-- 다친 플레이어 환자 먼저
-		state = "exam"
 		local ok, res = pcall(function()
 			return remote("StartTreat"):InvokeServer()
 		end)
+		if ok and type(res) == "table" and res.error then
+			Hud.popText(res.error, workspace.CurrentCamera.ViewportSize / 2, Color3.fromRGB(255, 120, 100), 26)
+			Hud.setHint(res.error)
+			state = "clinic"
+			return
+		end
 		local pl = ok and type(res) == "table" and Players:GetPlayerByUserId(res.userId)
 		local data = pl and Config.injuryPatientData(res.hazard, res.name)
 		if pl and pl.Character and data then
@@ -4163,19 +5131,24 @@ local function startExam()
 			return
 		end
 	else
-		patient = patients[cur]
-		if not patient then
+		local ok, cust = pcall(function()
+			return remote("StartCustomer"):InvokeServer(b)
+		end)
+		if not ok or type(cust) ~= "number" then
+			state = "clinic"
 			return
 		end
-		state = "exam"
-		pcall(function()
-			remote("DoctorBusy"):FireServer(true)
-		end)
+		patient = Customers.take(myClinic, b) or PatientCtl.spawn(cust, Config.bedLayout(myClinic, b))
+		if not patient then
+			state = "clinic"
+			return
+		end
 	end
+	examBed = b
+	L = Config.bedLayout(myClinic, b)
+	PatientCtl.setLayout(L)
 	Collection.setEnabled(false)
-	if bedPrompt then
-		bedPrompt.Enabled = false
-	end
+	Shop.close()
 	setControls(false)
 	stats = { perfect = 0, soft = 0, hurt = 0, wrong = 0, collected = {} }
 
@@ -4210,11 +5183,7 @@ setupExam = function(patient)
 	if patient.isPlayer then
 		Hud.setQueue("플레이어 환자 · " .. data.who)
 	else
-		-- 뒤 환자들 한 칸씩 앞으로
-		cur = cur + 1
-		shiftQueue()
-		cur = cur - 1
-		Hud.setQueue("환자 " .. cur .. " / " .. N .. " · " .. data.who)
+		Hud.setQueue(examBed .. "번 침대 · " .. data.who)
 	end
 	Hud.setChip("STEP 1 · SEARCH WRONG POINT", Color3.fromRGB(150, 50, 40))
 	Hud.setHint("돋보기로 아픈 곳 찾기 · 가까울수록 빨개짐 · 찾으면 클릭")
@@ -4237,7 +5206,6 @@ runSearch = function(patient)
 		patient = patient,
 		onWrong = function()
 			stats.wrong = stats.wrong + 1
-			total.wrong = total.wrong + 1
 			CamCtl.shake(0.6)
 			Sfx.play("hurt", 0.9)
 			patient:flinch()
@@ -4272,7 +5240,11 @@ startFix = function(patient)
 	state = "fix"
 	local data = patient.data
 	local method = FixMethods[data.fix] or FixMethods.hold
-	Hud.setChip("STEP 2 · FIX · " .. data.part .. " · " .. (method.title or ""), Color3.fromRGB(46, 110, 86))
+	local tech = Config.Techniques[data.fix]
+	Hud.setChip(
+		"STEP 2 · " .. (tech and tech.name or "교정") .. " · " .. data.part .. " · " .. (method.title or ""),
+		Color3.fromRGB(46, 110, 86)
+	)
 	Hud.setHint(method.hint or "탭!")
 	Hud.showBubble(nil, data.ko, data.en)
 	-- 아픈 곳 가까이로 카메라 이동
@@ -4308,48 +5280,9 @@ startFix = function(patient)
 end
 
 ----------------------------------------------------------------
--- 결과 / 하루 끝
+-- 결과: 진료비/경험치, 계급 오르면 새 의술
 ----------------------------------------------------------------
-local function showEnd()
-	Collection.setEnabled(true)
-	state = "end"
-	pcall(function()
-		remote("DoctorBusy"):FireServer(false)
-	end)
-	Hud.setChip(nil)
-	Hud.setQueue(nil)
-	Hud.setHint(nil)
-	Hud.hideBubble()
-	local pen = total.hurt + total.wrong
-	local stars = Config.starsFor(pen)
-	local s = ""
-	for i = 1, 3 do
-		s = s .. (i <= stars and "★" or "☆")
-	end
-	local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-	if remotes and remotes:FindFirstChild("DayFinished") then
-		remotes.DayFinished:FireServer(stars, N)
-	end
-	Hud.card({
-		kick = "오늘 진료 끝",
-		text = "환자 " .. N .. "명 완치  " .. s,
-		stat = "완벽한 교정 " .. total.perfect .. "회 · 약한 교정 " .. total.soft .. "회 · 실수 " .. pen .. "회",
-		button = "다시 하기",
-		onClick = function()
-			Hud.fade(1, 0.35)
-			cur = 1
-			total = { perfect = 0, soft = 0, hurt = 0, wrong = 0 }
-			spawnPatients()
-			enterClinic()
-			Hud.fade(0, 0.35)
-		end,
-	})
-end
-
--- 다친 플레이어 치료 끝
-local function showPlayerResult(patient)
-	local data = patient.data
-	remote("TreatDone"):FireServer()
+local function collectedKeys()
 	local keys, names = {}, {}
 	for _, s in ipairs(Config.BoneSounds) do
 		if stats.collected[s.key] then
@@ -4357,29 +5290,72 @@ local function showPlayerResult(patient)
 			table.insert(names, Config.BoneKindName[s.kind] .. " " .. string.sub(s.key, -1))
 		end
 	end
+	return keys, names
+end
+
+local function payText(res)
+	if type(res) ~= "table" then
+		return ""
+	end
+	local t = "\n💰 +" .. (res.fee or 0) .. "   XP +" .. (res.xp or 0)
+	if (res.gems or 0) > 0 then
+		t = t .. "   💎 +" .. res.gems .. " (실수 0)"
+	end
+	return t
+end
+
+local function rankUpFx(res)
+	if type(res) ~= "table" or not res.rankUp then
+		return
+	end
+	local r = Config.rankOf(player:GetAttribute("XP") or 0)
+	local rk = Config.Ranks[r]
+	local tech = Config.Techniques[rk.tech]
+	task.delay(0.6, function()
+		Sfx.play("chime", 1, 0.8)
+		Hud.flash(0.4, Color3.fromRGB(255, 226, 150))
+		Hud.popText(
+			"🎓 " .. res.rankUp .. " 승급 · " .. (tech and tech.name or "") .. " 배움 · 💎 +10",
+			workspace.CurrentCamera.ViewportSize / 2 + Vector2.new(0, -60),
+			Color3.fromRGB(255, 226, 150),
+			32
+		)
+	end)
+end
+
+local function mistakeLine()
+	return "완벽 "
+		.. stats.perfect
+		.. " · 약함 "
+		.. stats.soft
+		.. " · 실수 "
+		.. (stats.hurt + stats.wrong)
+end
+
+-- 다친 플레이어 치료 끝
+local function showPlayerResult(patient)
+	local data = patient.data
+	local ok, res = pcall(function()
+		return remote("TreatDone"):InvokeServer()
+	end)
+	res = ok and res or nil
+	local keys, names = collectedKeys()
 	local fresh = Collection.add(data.id, keys)
 	Collection.bounce()
 	task.wait(0.4)
 	CamCtl.exit()
+	rankUpFx(res)
 	Hud.card({
 		kick = "플레이어 환자 치료 끝",
 		text = "“" .. data.done .. "”",
 		stat = data.who
-			.. "\n완벽한 교정 "
-			.. stats.perfect
-			.. "회 · 약한 교정 "
-			.. stats.soft
-			.. "회 · 실수 "
-			.. (stats.hurt + stats.wrong)
-			.. "회"
+			.. "\n"
+			.. mistakeLine()
+			.. payText(res)
 			.. (#names > 0 and ("\n모은 뼈소리: " .. table.concat(names, " · ") .. (fresh > 0 and ("  (새 소리 " .. fresh .. "개!)") or "")) or ""),
 		button = "진료실로",
 		onClick = function()
-			if cur > N then
-				showEnd()
-			else
-				enterClinic()
-			end
+			enterClinic()
 		end,
 	})
 end
@@ -4395,25 +5371,26 @@ showResult = function(patient)
 		showPlayerResult(patient)
 		return
 	end
-	total.perfect = total.perfect + stats.perfect
-	total.soft = total.soft + stats.soft
-	total.hurt = total.hurt + stats.hurt
+	local ok, res = pcall(function()
+		return remote("CustomerDone"):InvokeServer(examBed, {
+			perfect = stats.perfect,
+			soft = stats.soft,
+			hurt = stats.hurt,
+			wrong = stats.wrong,
+		})
+	end)
+	res = ok and res or nil
 
 	-- 환자가 미니어처가 되어 도감(책)으로 빨려 들어감
-	local keys = {}
-	local names = {}
-	for _, s in ipairs(Config.BoneSounds) do
-		if stats.collected[s.key] then
-			table.insert(keys, s.key)
-			table.insert(names, Config.BoneKindName[s.kind] .. " " .. string.sub(s.key, -1))
-		end
-	end
+	local keys, names = collectedKeys()
 	Collection.setEnabled(true)
 	pcall(function()
 		Collection.suckIn(patient, Hud)
 	end)
+	patient:destroy()
 	local fresh = Collection.add(data.id, keys)
 	task.wait(0.5)
+	rankUpFx(res)
 
 	local got
 	if #names > 0 then
@@ -4424,28 +5401,13 @@ showResult = function(patient)
 	Hud.card({
 		kick = "치료 끝 · 도감 등록",
 		text = "“" .. data.done .. "”",
-		stat = "완벽한 교정 "
-			.. stats.perfect
-			.. "회 · 약한 교정 "
-			.. stats.soft
-			.. "회 · 실수 "
-			.. (stats.hurt + stats.wrong)
-			.. "회"
-			.. got,
-		button = cur >= N and "오늘 결과" or "다음 환자",
+		stat = mistakeLine() .. payText(res) .. got,
+		button = "진료실로",
 		onClick = function()
-			Hud.fade(1, 0.35)
-			patient:destroy()
-			patients[cur] = nil
-			cur = cur + 1
-			if cur > N then
-				CamCtl.exit()
-				Hud.fade(0, 0.35)
-				showEnd()
-				return
-			end
+			Hud.fade(1, 0.25)
+			CamCtl.exit()
 			enterClinic()
-			Hud.fade(0, 0.35)
+			Hud.fade(0, 0.25)
 		end,
 	})
 end
@@ -4455,6 +5417,8 @@ end
 ----------------------------------------------------------------
 Hud.init(playerGui)
 Collection.init(Hud.gui())
+Shop.init(Hud.gui())
+Customers.start()
 
 -- 소리 미리 불러오기 (실패하면 이유를 화면에 표시)
 local soundError = nil
@@ -4467,23 +5431,22 @@ Sfx.preload(function(failed)
 	end
 end)
 
--- 한의원 3곳의 침대 [E] 버튼: 내 역할/상태에 맞는 것만 내 화면에서 켬
-local prompts = {} -- i → { folder, call, treat }
+-- 한의원 3곳의 [E]/[F] 버튼: 내 역할/상태에 맞는 것만 내 화면에서 켬
+local prompts = {} -- i → { folder, treat, open }
+local function bedPrompt(i, b)
+	local m = Customers.mattressOf(i, b)
+	return m and m:FindFirstChild("CallPrompt"), m
+end
+local hooked = {}
 task.spawn(function()
 	for i = 1, Config.CLINIC_COUNT do
 		local folder = workspace:WaitForChild("Clinic" .. i)
 		local mattress = folder:WaitForChild("Interior"):WaitForChild("TreatmentBed"):WaitForChild("Mattress")
-		local call = mattress:WaitForChild("CallPrompt")
 		local treat = mattress:WaitForChild("TreatPrompt")
-		call.Enabled = false
+		local open = folder:WaitForChild("Building"):WaitForChild("DoorSign"):WaitForChild("OpenPrompt")
 		treat.Enabled = false
-		prompts[i] = { folder = folder, call = call, treat = treat }
-		call.Triggered:Connect(function(who)
-			if who == player and role == "doctor" and i == myClinic then
-				Sfx.play("tap", 0.6)
-				startExam()
-			end
-		end)
+		open.Enabled = false
+		prompts[i] = { folder = folder, treat = treat, open = open }
 		treat.Triggered:Connect(function(who)
 			if who == player and role == "patient" then
 				Sfx.play("tap", 0.6)
@@ -4491,46 +5454,94 @@ task.spawn(function()
 			end
 		end)
 	end
+	-- 마을 가게
+	local town = workspace:WaitForChild("Town")
+	for _, kind in ipairs({ "interior", "insurance" }) do
+		local m = town:WaitForChild("Shop_" .. kind)
+		local pr = m:WaitForChild("Counter"):WaitForChild("ShopPrompt")
+		pr.Triggered:Connect(function(who)
+			if who == player and role ~= nil then
+				Shop.open(kind)
+			end
+		end)
+	end
 	while true do
 		for i, pr in pairs(prompts) do
 			local f = pr.folder
 			local occupied = (f:GetAttribute("Occupant") or 0) ~= 0
-			pr.call.Enabled = role == "doctor" and i == myClinic and state == "clinic"
-			pr.call.ActionText = occupantWaiting() and "다친 환자 진찰하기" or "다음 환자 부르기"
+			local mine = role == "doctor" and i == myClinic
+			pr.open.Enabled = mine
 			pr.treat.Enabled = role == "patient"
 				and PatientMode.isInjured()
 				and not occupied
 				and not f:GetAttribute("Busy")
+			for b = 1, 2 do
+				local call, m = bedPrompt(i, b)
+				if call then
+					-- 침대 버튼은 처음 보일 때 한 번만 연결 (2번 침대는 나중에 생김)
+					if not hooked[call] then
+						hooked[call] = true
+						call.Triggered:Connect(function(who)
+							if who == player and role == "doctor" and i == myClinic then
+								Sfx.play("tap", 0.6)
+								startExam(b)
+							end
+						end)
+					end
+					local waiting = (m:GetAttribute("Customer") or 0) ~= 0 and not m:GetAttribute("Treating")
+					local playerWaiting = b == 1 and occupantWaiting()
+					call.Enabled = mine and state == "clinic" and (waiting or playerWaiting)
+					call.ActionText = playerWaiting and "다친 환자 진찰" or "손님 진찰"
+				end
+			end
 		end
 		task.wait(0.25)
 	end
 end)
 
+-- 지갑/계급 표시
+local function updateWallet()
+	local money = player:GetAttribute("Money") or 0
+	local gems = player:GetAttribute("Gems") or 0
+	if role == "doctor" then
+		local xp = player:GetAttribute("XP") or 0
+		local r, rk = Config.rankOf(xp)
+		local nextRk = Config.Ranks[r + 1]
+		local xpText = nextRk and (" · XP " .. xp .. "/" .. nextRk.xp) or " · XP " .. xp
+		Hud.setWallet("🎓 " .. rk.name .. xpText .. "   💰 " .. money .. "   💎 " .. gems)
+	elseif role == "patient" then
+		local ins = Config.InsuranceById[player:GetAttribute("Ins") or "none"] or Config.Insurance[1]
+		local sus = math.floor(player:GetAttribute("Suspicion") or 0)
+		Hud.setWallet("💰 " .. money .. "   🛡 " .. ins.name .. (sus > 0 and ("   의심도 " .. sus .. "%") or ""))
+	else
+		Hud.setWallet(nil)
+	end
+end
+for _, a in ipairs({ "Money", "Gems", "XP", "Ins", "Suspicion" }) do
+	player:GetAttributeChangedSignal(a):Connect(updateWallet)
+end
+
 -- 서버 알림
 task.spawn(function()
-	remote("Notify").OnClientEvent:Connect(function(kind, a, b, c)
+	remote("Notify").OnClientEvent:Connect(function(kind, a, b, c, d)
 		if role == "patient" then
-			PatientMode.onNotify(kind, a, b, c)
+			PatientMode.onNotify(kind, a, b, c, d)
 			return
 		end
 		if role ~= "doctor" then
 			return
 		end
+		local mid = workspace.CurrentCamera.ViewportSize / 2
 		if kind == "PatientWaiting" then
 			local h = Config.HazardById[b]
 			Sfx.play("chime", 0.7)
-			Hud.popText(
-				"🚑 다친 환자 도착 " .. (h and h.icon or ""),
-				workspace.CurrentCamera.ViewportSize / 2 + Vector2.new(0, -120),
-				Color3.fromRGB(255, 226, 150),
-				30
-			)
+			Hud.popText("🚑 다친 환자 도착 " .. (h and h.icon or ""), mid + Vector2.new(0, -120), Color3.fromRGB(255, 226, 150), 30)
 			if state == "clinic" then
 				Hud.setHint(
 					tostring(a)
 						.. " 님 부상"
 						.. (h and (" (" .. h.name .. ")") or "")
-						.. ". "
+						.. " · "
 						.. Config.SELF_TREAT_WAIT
 						.. "초 안에 침대 옆에서 [E]"
 				)
@@ -4540,6 +5551,19 @@ task.spawn(function()
 				enterClinic()
 			elseif treatingPlayer then
 				Hud.setHint(tostring(a))
+			end
+		elseif kind == "CustomerArrived" then
+			local p = Config.Patients[b]
+			Sfx.play("tap", 0.8, 1.3)
+			Hud.popText("🔔 손님 도착 · " .. (p and p.part or ""), mid + Vector2.new(0, -120), Color3.fromRGB(255, 226, 150), 28)
+			if state == "clinic" then
+				enterClinic()
+			end
+		elseif kind == "CustomerLeft" then
+			Sfx.play("hurt", 0.5, 0.8)
+			Hud.popText("💢 손님이 화나서 감", mid + Vector2.new(0, -120), Color3.fromRGB(255, 120, 100), 30)
+			if state == "clinic" then
+				enterClinic()
 			end
 		end
 	end)
@@ -4571,11 +5595,18 @@ local function startDoctor(index)
 	role = "doctor"
 	myClinic = index
 	clinicFolder = workspace:WaitForChild("Clinic" .. index)
-	L = Config.clinicLayout(index)
+	L = Config.bedLayout(index, 1)
 	PatientCtl.setLayout(L)
 	CamCtl.setDefaultMode(Enum.CameraMode.LockFirstPerson)
 	Collection.setRole("doctor")
-	spawnPatients()
+	updateWallet()
+	-- 표지판 OPEN/CLOSE 바꾸면 안내도 바로 바꿈
+	clinicFolder:GetAttributeChangedSignal("Open"):Connect(function()
+		Sfx.play("tap", 0.6)
+		if state == "clinic" then
+			enterClinic()
+		end
+	end)
 	Hud.fade(1, 0.01)
 	-- 내 한의원 입구 바로 앞에서 시작
 	local char = character()
@@ -4600,6 +5631,7 @@ Title.run(playerGui, ready, function()
 			state = "patient"
 			Hud.fade(1, 0.01)
 			PatientMode.start()
+			updateWallet()
 			Hud.fade(0, 0.6)
 		end
 	end)
@@ -4616,7 +5648,7 @@ player.CharacterAdded:Connect(function()
 end)
 
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX0000000F"><Properties><string name="Name">PatientCtl</string><ProtectedString name="Source"><![CDATA[-- 내 화면에만 있는 환자들 관리: 줄 세우기, 침대에 눕히기, 관절 틀어짐 표시
+<Item class="ModuleScript" referent="RBX00000010"><Properties><string name="Name">PatientCtl</string><ProtectedString name="Source"><![CDATA[-- 내 화면에만 있는 환자들 관리: 줄 세우기, 침대에 눕히기, 관절 틀어짐 표시
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -4669,7 +5701,7 @@ function PatientCtl.findMotor(model, part, name)
 end
 
 -- 템플릿에서 환자 하나 만들기
-function PatientCtl.spawn(index)
+function PatientCtl.spawn(index, layout)
 	if not folder then
 		folder = Instance.new("Folder")
 		folder.Name = "MyPatients"
@@ -4692,6 +5724,7 @@ function PatientCtl.spawn(index)
 	hum.PlatformStand = true
 
 	local self = setmetatable({}, PatientCtl)
+	self.L = layout
 	self.index = index
 	self.data = Config.Patients[index]
 	self.model = model
@@ -4744,6 +5777,45 @@ function PatientCtl:standAt(pos)
 	return CFrame.lookAt(p, p + Vector3.new(0, 0, -1))
 end
 
+-- 여러 지점을 따라 걷기 (통통 튀는 걸음). onDone 은 도착하면
+function PatientCtl:walkPath(points, speed, onDone)
+	self.moveToken = self.moveToken + 1
+	local token = self.moveToken
+	task.spawn(function()
+		local cur = self.model:GetPivot()
+		for _, pt in ipairs(points) do
+			local target = Vector3.new(pt.X, pt.Y + self.height, pt.Z)
+			local from = cur.Position
+			local flat = Vector3.new(target.X - from.X, 0, target.Z - from.Z)
+			local dur = math.max(0.2, flat.Magnitude / (speed or 8))
+			local look = flat.Magnitude > 0.05 and CFrame.lookAt(from, from + flat) or cur
+			local t = 0
+			while t < dur do
+				t = t + RunService.Heartbeat:Wait()
+				if token ~= self.moveToken or not self.model.Parent then
+					return
+				end
+				local a = math.min(1, t / dur)
+				local bob = math.abs(math.sin(t * 9)) * 0.25
+				self.model:PivotTo(CFrame.new(from:Lerp(target, a) + Vector3.new(0, bob, 0)) * look.Rotation)
+			end
+			cur = CFrame.new(target) * look.Rotation
+			self.model:PivotTo(cur)
+		end
+		if onDone then
+			onDone()
+		end
+	end)
+end
+
+-- 어떤 지점을 바라보며 서 있기
+function PatientCtl:standFacing(pos, lookAt)
+	self.moveToken = self.moveToken + 1
+	local p = pos + Vector3.new(0, self.height, 0)
+	local f = Vector3.new(lookAt.X, p.Y, lookAt.Z)
+	self.model:PivotTo(CFrame.lookAt(p, f))
+end
+
 function PatientCtl:placeInQueue(slot, instant)
 	local target = self:standAt(L.queue[slot])
 	self.moveToken = self.moveToken + 1
@@ -4776,8 +5848,9 @@ function PatientCtl:layOnBed()
 		return
 	end
 	self.moveToken = self.moveToken + 1
-	local c = L.bedCenter
-	local top = c.Y + L.bedSize.Y
+	local LL = self.L or L
+	local c = LL.bedCenter
+	local top = c.Y + LL.bedSize.Y
 	local pos = Vector3.new(c.X + 0.4, top + 0.55, c.Z)
 	self.model:PivotTo(CFrame.lookAt(pos, pos + Vector3.new(0, 1, 0), Vector3.new(1, 0, 0)))
 	self.humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
@@ -4865,7 +5938,7 @@ end
 
 return PatientCtl
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX00000010"><Properties><string name="Name">PatientMode</string><ProtectedString name="Source"><![CDATA[-- 환자 플레이어 모드
+<Item class="ModuleScript" referent="RBX00000011"><Properties><string name="Name">PatientMode</string><ProtectedString name="Source"><![CDATA[-- 환자 플레이어 모드
 -- 마을을 돌아다니며 숨은 위험을 찾아 다침 → 아무 한의원 침대에 누움 →
 -- 의사 플레이어가 치료(뼈소리가 내 귀에도 들림) 또는 의사가 없으면 직접 교정 → 낫고 도감에 기록
 
@@ -4924,7 +5997,7 @@ local function townHud()
 		Hud.setHint(h.icon .. " " .. h.how .. "\n" .. string.match(j.name, "^%S+") .. " 뼈 틀어짐 · 한의원 침대에서 [E] 치료 받기")
 		Hud.setStatus("🦴 " .. j.name .. " 틀어짐 " .. Config.TH0 .. "°", Color3.fromRGB(255, 190, 150))
 	else
-		Hud.setHint("숨은 위험 찾기 · 인도, 차도, 공원, 골목, 한의원 앞마당")
+		Hud.setHint("숨은 위험 찾기 · 인도, 차도, 공원, 골목, 한의원 앞마당\n보험사(공원 오른쪽)에서 보험 가입 → 치료 끝날 때마다 보험금")
 		Hud.setStatus(nil)
 	end
 end
@@ -5002,6 +6075,11 @@ local function onInjured(hid, key, first)
 		task.delay(0.5, function()
 			Hud.popText("📖 환자 도감 추가", center() + Vector2.new(0, 20), Color3.fromRGB(255, 226, 150), 26)
 		end)
+		if first then
+			task.delay(1.1, function()
+				Hud.popText("💰 +" .. Config.FIRST_HAZARD_BONUS .. " 첫 발견", center() + Vector2.new(0, 60), Color3.fromRGB(255, 226, 150), 24)
+			end)
+		end
 		Collection.bounce()
 	elseif fresh > 0 then
 		Collection.bounce()
@@ -5179,12 +6257,16 @@ local function onSelfTreat()
 		end,
 		onHurt = function() end,
 		onDone = function()
-			remotes():WaitForChild("TreatDone"):FireServer()
+			task.spawn(function()
+				pcall(function()
+					remotes():WaitForChild("TreatDone"):InvokeServer()
+				end)
+			end)
 		end,
 	})
 end
 
-local function onHealed(hid, keys, doctorName)
+local function onHealed(hid, keys, doctorName, claim)
 	local h = hid and Config.HazardById[hid]
 	state = "town"
 	hazardId = nil
@@ -5215,6 +6297,7 @@ local function onHealed(hid, keys, doctorName)
 		stat = (h and (h.icon .. " " .. h.name .. " · " .. Config.Joints[h.joint].name .. "\n") or "")
 			.. (#names > 0 and ("모은 뼈소리: " .. table.concat(names, " · ") .. (fresh > 0 and ("  (새 소리 " .. fresh .. "개!)") or ""))
 				or "완벽한 교정 때 뼈소리 수집")
+			.. (claim and (claim.denied and ("\n🛡 " .. claim.tier .. " · 보험금 거절 (의심도 100%)") or ("\n🛡 " .. claim.tier .. " · 보험금 💰 +" .. claim.amount)) or "\n🛡 무보험 · 보험사에서 가입하면 보험금")
 			.. "\n도감 → 🤕 환자 도감에서 다시 듣기",
 		button = "마을로",
 		onClick = function()
@@ -5224,7 +6307,7 @@ local function onHealed(hid, keys, doctorName)
 	})
 end
 
-function PatientMode.onNotify(kind, a, b, c)
+function PatientMode.onNotify(kind, a, b, c, d)
 	if not active then
 		return
 	end
@@ -5239,7 +6322,7 @@ function PatientMode.onNotify(kind, a, b, c)
 	elseif kind == "SelfTreat" then
 		task.spawn(onSelfTreat)
 	elseif kind == "Healed" then
-		onHealed(a, b, c)
+		onHealed(a, b, c, d)
 	end
 end
 
@@ -5261,7 +6344,7 @@ end
 
 return PatientMode
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX00000011"><Properties><string name="Name">RoleSelect</string><ProtectedString name="Source"><![CDATA[-- 역할 고르기: 의사(최대 3명, 한의원 1곳씩) / 환자(마을에서 위험을 찾아 다치고 치료받기)
+<Item class="ModuleScript" referent="RBX00000012"><Properties><string name="Name">RoleSelect</string><ProtectedString name="Source"><![CDATA[-- 역할 고르기: 의사(최대 3명, 한의원 1곳씩) / 환자(마을에서 위험을 찾아 다치고 치료받기)
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -5435,7 +6518,7 @@ function RoleSelect.run(gui, onChosen)
 	end
 	setDesc(
 		patientBtn,
-		"마을에 숨은 위험 " .. #Config.Hazards .. "개\n다치면 아무 한의원에서 치료\n다친 방법 · 내 뼈소리 수집"
+		"마을에 숨은 위험 " .. #Config.Hazards .. "개\n다치면 아무 한의원에서 치료\n보험금으로 돈 벌기 · 다친 방법, 내 뼈소리 수집"
 	)
 	-- 의사 자리 수는 계속 갱신
 	task.spawn(function()
@@ -5444,7 +6527,7 @@ function RoleSelect.run(gui, onChosen)
 			docTitle.Text = "의사  " .. n .. "/" .. Config.MAX_DOCTORS
 			setDesc(
 				doctorBtn,
-				"한의원 1곳 담당\n줄 선 환자 + 다쳐서 온 플레이어 치료"
+				"한의원 1곳 담당\n문 OPEN 하면 손님이 한 명씩\n계급 올라 의술 배우기 · 진료비로 인테리어"
 					.. (n >= Config.MAX_DOCTORS and "\n(자리 없음)" or "")
 			)
 			task.wait(0.5)
@@ -5454,7 +6537,7 @@ end
 
 return RoleSelect
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX00000012"><Properties><string name="Name">Search</string><ProtectedString name="Source"><![CDATA[-- STEP 1 · 아픈 곳 찾기 (돋보기)
+<Item class="ModuleScript" referent="RBX00000013"><Properties><string name="Name">Search</string><ProtectedString name="Source"><![CDATA[-- STEP 1 · 아픈 곳 찾기 (돋보기)
 -- 정답에 가까울수록 렌즈가 붉어지고 두근거림이 빨라짐. 클릭으로 판정.
 -- 판정은 화면 픽셀 거리 기준 (프로토타입과 같은 공식)
 
@@ -5667,7 +6750,7 @@ end
 
 return Search
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX00000013"><Properties><string name="Name">Sfx</string><ProtectedString name="Source"><![CDATA[-- 효과음 재생 (내 화면에서만 들림)
+<Item class="ModuleScript" referent="RBX00000014"><Properties><string name="Name">Sfx</string><ProtectedString name="Source"><![CDATA[-- 효과음 재생 (내 화면에서만 들림)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
@@ -5794,7 +6877,365 @@ end
 
 return Sfx
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX00000014"><Properties><string name="Name">Title</string><ProtectedString name="Source"><![CDATA[-- 시작/로딩 화면: 부러진 뼈 두 개 + 스파크, 로딩바, 시작 버튼 → 크랙 연출
+<Item class="ModuleScript" referent="RBX00000015"><Properties><string name="Name">Shop</string><ProtectedString name="Source"><![CDATA[-- 마을 가게 화면: 인테리어 가게(💰 큰 공사 / 💎 데코) · 보험사(환자 보험)
+-- 실제 구매는 서버 Remotes.Shop 이 처리하고, 돈/보석/보유 목록은 player 속성으로 받음
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local HttpService = game:GetService("HttpService")
+local MarketplaceService = game:GetService("MarketplaceService")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local Util = require(script.Parent:WaitForChild("Util"))
+local Sfx = require(script.Parent:WaitForChild("Sfx"))
+local new = Util.new
+
+local Shop = {}
+
+local player = Players.LocalPlayer
+local FONT = Enum.Font.GothamBold
+local FONT_REG = Enum.Font.Gotham
+local PAPER = Color3.fromRGB(252, 248, 240)
+local INK = Color3.fromRGB(50, 40, 34)
+local GREEN = Color3.fromRGB(46, 110, 86)
+local GREY = Color3.fromRGB(200, 194, 186)
+
+local gui, panel, titleLabel, walletLabel, list, msgLabel
+local kind = nil
+local conns = {}
+
+local function json(attr)
+	local raw = player:GetAttribute(attr)
+	if type(raw) ~= "string" then
+		return {}
+	end
+	local ok, t = pcall(function()
+		return HttpService:JSONDecode(raw)
+	end)
+	return ok and type(t) == "table" and t or {}
+end
+
+local function money()
+	return player:GetAttribute("Money") or 0
+end
+
+local function gems()
+	return player:GetAttribute("Gems") or 0
+end
+
+local function clearList()
+	for _, c in ipairs(list:GetChildren()) do
+		if not c:IsA("UIListLayout") then
+			c:Destroy()
+		end
+	end
+end
+
+local order = 0
+local function header(text)
+	order = order + 1
+	new("TextLabel", {
+		LayoutOrder = order,
+		Size = UDim2.new(1, 0, 0, 28),
+		BackgroundTransparency = 1,
+		Text = text,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Font = FONT,
+		TextSize = 17,
+		TextColor3 = GREEN,
+		ZIndex = 42,
+		Parent = list,
+	})
+end
+
+-- 한 줄: 이름 / 설명 / 버튼
+local function row(name, desc, btnText, enabled, onClick, swatch)
+	order = order + 1
+	local f = new("Frame", {
+		LayoutOrder = order,
+		Size = UDim2.new(1, 0, 0, 48),
+		BackgroundColor3 = Color3.fromRGB(255, 253, 248),
+		ZIndex = 42,
+		Parent = list,
+	}, { Util.corner(10), Util.stroke(Color3.fromRGB(220, 210, 196), 1) })
+	local x = 12
+	if swatch then
+		new("Frame", {
+			Position = UDim2.new(0, 10, 0.5, -12),
+			Size = UDim2.fromOffset(24, 24),
+			BackgroundColor3 = swatch,
+			ZIndex = 43,
+			Parent = f,
+		}, { Util.corner(6), Util.stroke(INK, 1) })
+		x = 42
+	end
+	new("TextLabel", {
+		Position = UDim2.new(0, x, 0, 4),
+		Size = UDim2.new(1, -x - 120, 0, 22),
+		BackgroundTransparency = 1,
+		Text = name,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Font = FONT,
+		TextSize = 15,
+		TextColor3 = INK,
+		ZIndex = 43,
+		Parent = f,
+	})
+	new("TextLabel", {
+		Position = UDim2.new(0, x, 0, 25),
+		Size = UDim2.new(1, -x - 120, 0, 18),
+		BackgroundTransparency = 1,
+		Text = desc,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Font = FONT_REG,
+		TextSize = 12,
+		TextColor3 = Color3.fromRGB(120, 104, 90),
+		ZIndex = 43,
+		Parent = f,
+	})
+	local b = new("TextButton", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -8, 0.5, 0),
+		Size = UDim2.fromOffset(104, 34),
+		BackgroundColor3 = enabled and GREEN or GREY,
+		Text = btnText,
+		Font = FONT,
+		TextSize = 14,
+		TextColor3 = Color3.new(1, 1, 1),
+		AutoButtonColor = enabled,
+		ZIndex = 43,
+		Parent = f,
+	}, { Util.corner(10) })
+	if enabled then
+		b.Activated:Connect(onClick)
+	end
+end
+
+local function call(action, id)
+	Sfx.play("tap", 0.6)
+	local fn = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Shop")
+	local ok, a, b = pcall(function()
+		return fn:InvokeServer(action, id)
+	end)
+	if ok and a then
+		Sfx.play("chime", 0.6)
+		msgLabel.TextColor3 = GREEN
+	else
+		msgLabel.TextColor3 = Color3.fromRGB(200, 60, 50)
+	end
+	msgLabel.Text = tostring(ok and b or a)
+end
+
+local function buildInterior()
+	local upg = json("Upg")
+	local owned = json("Owned")
+	local equip = json("Equip")
+	header("큰 공사 · 💰")
+	for _, u in ipairs(Config.Upgrades) do
+		local have = upg[u.id] == true
+		row(
+			u.name,
+			u.desc .. " · 💰 " .. u.price,
+			have and "완료" or "구매",
+			not have and money() >= u.price,
+			function()
+				call("upgrade", u.id)
+			end
+		)
+	end
+	local slots = { { "bed", "침대" }, { "cabinet", "약서랍장" }, { "partition", "칸막이" }, { "floor", "바닥" } }
+	for _, sl in ipairs(slots) do
+		header("데코 · " .. sl[2] .. " · 💎")
+		for _, d in ipairs(Config.Decor) do
+			if d.slot == sl[1] then
+				local isOn = (equip[d.slot] or Config.DecorDefault[d.slot]) == d.id
+				local has = d.gems == 0 or owned[d.id] == true
+				local text, enabled
+				if isOn then
+					text, enabled = "장착 중", false
+				elseif has then
+					text, enabled = "장착", true
+				else
+					text, enabled = "💎 " .. d.gems, gems() >= d.gems
+				end
+				row(d.name, has and "보유" or ("💎 " .. d.gems), text, enabled, function()
+					call("decor", d.id)
+				end, Color3.fromHex(d.color))
+			end
+		end
+	end
+	if #Config.GemProducts > 0 then
+		header("💎 충전")
+		for _, prod in ipairs(Config.GemProducts) do
+			row(prod.label or ("💎 " .. prod.gems), "Robux", "충전", true, function()
+				MarketplaceService:PromptProductPurchase(player, prod.id)
+			end)
+		end
+	end
+end
+
+local function buildInsurance()
+	local cur = Config.InsuranceById[player:GetAttribute("Ins") or "none"] or Config.Insurance[1]
+	header("의료보험 · 치료 끝날 때마다 보험금")
+	for _, t in ipairs(Config.Insurance) do
+		if t.price > 0 then
+			local isCur = t.id == cur.id
+			local lower = t.index < cur.index
+			local text = isCur and "가입 중" or (lower and "—" or "가입")
+			row(
+				t.name,
+				"가입비 💰 " .. t.price .. " · 보험금 💰 " .. t.payout .. " / 치료",
+				text,
+				not isCur and not lower and money() >= t.price,
+				function()
+					call("insurance", t.id)
+				end
+			)
+		end
+	end
+	header("의심도 100% 넘으면 보험금 거절 · 시간 지나면 내려감")
+end
+
+local function refresh()
+	if not panel or not panel.Visible then
+		return
+	end
+	clearList()
+	order = 0
+	local w = "💰 " .. money() .. "   💎 " .. gems()
+	if kind == "insurance" then
+		titleLabel.Text = "🛡 보험사"
+		local cur = Config.InsuranceById[player:GetAttribute("Ins") or "none"] or Config.Insurance[1]
+		local sus = math.floor(player:GetAttribute("Suspicion") or 0)
+		w = w .. "   · " .. cur.name .. " · 의심도 " .. sus .. "%"
+		buildInsurance()
+	else
+		titleLabel.Text = "🛋 인테리어 가게"
+		buildInterior()
+	end
+	walletLabel.Text = w
+end
+
+local function build()
+	panel = new("TextButton", {
+		Name = "ShopPanel",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundTransparency = 0.45,
+		Text = "",
+		AutoButtonColor = false,
+		Visible = false,
+		ZIndex = 40,
+		Parent = gui,
+	})
+	local page = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.86, 0.84),
+		BackgroundColor3 = PAPER,
+		Active = true,
+		ZIndex = 41,
+		Parent = panel,
+	}, {
+		Util.corner(18),
+		Util.stroke(INK, 4),
+		new("UISizeConstraint", { MaxSize = Vector2.new(620, 560) }),
+	})
+	titleLabel = new("TextLabel", {
+		Position = UDim2.new(0, 18, 0, 10),
+		Size = UDim2.new(1, -80, 0, 30),
+		BackgroundTransparency = 1,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Font = FONT,
+		TextSize = 22,
+		TextColor3 = INK,
+		ZIndex = 42,
+		Parent = page,
+	})
+	walletLabel = new("TextLabel", {
+		Position = UDim2.new(0, 18, 0, 40),
+		Size = UDim2.new(1, -36, 0, 20),
+		BackgroundTransparency = 1,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Font = FONT,
+		TextSize = 14,
+		TextColor3 = Color3.fromRGB(150, 100, 30),
+		ZIndex = 42,
+		Parent = page,
+	})
+	local close = new("TextButton", {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -12, 0, 10),
+		Size = UDim2.fromOffset(40, 34),
+		BackgroundColor3 = INK,
+		Text = "✕",
+		Font = FONT,
+		TextSize = 20,
+		TextColor3 = Color3.new(1, 1, 1),
+		Modal = true,
+		ZIndex = 43,
+		Parent = page,
+	}, { Util.corner(10) })
+	close.Activated:Connect(function()
+		Shop.close()
+	end)
+	list = new("ScrollingFrame", {
+		Position = UDim2.new(0, 14, 0, 66),
+		Size = UDim2.new(1, -28, 1, -100),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 6,
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		CanvasSize = UDim2.new(),
+		ZIndex = 42,
+		Parent = page,
+	}, {
+		new("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }),
+	})
+	msgLabel = new("TextLabel", {
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 18, 1, -8),
+		Size = UDim2.new(1, -36, 0, 22),
+		BackgroundTransparency = 1,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = "",
+		Font = FONT,
+		TextSize = 14,
+		TextColor3 = GREEN,
+		ZIndex = 42,
+		Parent = page,
+	})
+end
+
+function Shop.init(screenGui)
+	gui = screenGui
+	build()
+	for _, a in ipairs({ "Money", "Gems", "Ins", "Upg", "Owned", "Equip" }) do
+		table.insert(conns, player:GetAttributeChangedSignal(a):Connect(refresh))
+	end
+end
+
+function Shop.open(k)
+	kind = k
+	msgLabel.Text = ""
+	panel.Visible = true
+	Sfx.play("tap", 0.5)
+	refresh()
+end
+
+function Shop.close()
+	if panel then
+		panel.Visible = false
+	end
+end
+
+function Shop.isOpen()
+	return panel ~= nil and panel.Visible
+end
+
+return Shop
+]]></ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX00000016"><Properties><string name="Name">Title</string><ProtectedString name="Source"><![CDATA[-- 시작/로딩 화면: 부러진 뼈 두 개 + 스파크, 로딩바, 시작 버튼 → 크랙 연출
 
 local RunService = game:GetService("RunService")
 
@@ -6071,7 +7512,7 @@ end
 
 return Title
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX00000015"><Properties><string name="Name">Util</string><ProtectedString name="Source"><![CDATA[-- 작은 도우미 함수들
+<Item class="ModuleScript" referent="RBX00000017"><Properties><string name="Name">Util</string><ProtectedString name="Source"><![CDATA[-- 작은 도우미 함수들
 
 local TweenService = game:GetService("TweenService")
 
@@ -6147,7 +7588,7 @@ end
 
 return Util
 ]]></ProtectedString></Properties></Item>
-<Item class="Folder" referent="RBX0000001C"><Properties><string name="Name">fix</string></Properties><Item class="ModuleScript" referent="RBX00000016"><Properties><string name="Name">Beat</string><ProtectedString name="Source"><![CDATA[-- 발목: 리듬 링 — 발목 위로 줄어드는 링이 가운데 원과 딱 겹칠 때 탭! (리듬게임처럼 연속으로)
+<Item class="Folder" referent="RBX0000001E"><Properties><string name="Name">fix</string></Properties><Item class="ModuleScript" referent="RBX00000018"><Properties><string name="Name">Beat</string><ProtectedString name="Source"><![CDATA[-- 발목: 리듬 링 — 발목 위로 줄어드는 링이 가운데 원과 딱 겹칠 때 탭! (리듬게임처럼 연속으로)
 -- 너무 일찍 = 스윽, 지나가 버리면 = 놓침
 
 local Util = require(script.Parent.Parent:WaitForChild("Util"))
@@ -6297,7 +7738,7 @@ end
 
 return Beat
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX00000017"><Properties><string name="Name">Common</string><ProtectedString name="Source"><![CDATA[-- 교정 미니게임 공통 부분: 판정(완벽/약함/스윽/아야), 뼈소리 수집, 상태 표시, 입력, 정리
+<Item class="ModuleScript" referent="RBX00000019"><Properties><string name="Name">Common</string><ProtectedString name="Source"><![CDATA[-- 교정 미니게임 공통 부분: 판정(완벽/약함/스윽/아야), 뼈소리 수집, 상태 표시, 입력, 정리
 -- 새 교정 방식은 이걸 써서 "언제 탭했는지"만 판정하면 됨:
 --   local fx = Common.new(ctx)
 --   fx:onTap(function() ... fx:judge("perfect" | "soft" | "weak" | "hurt" | "miss") end)
@@ -6588,7 +8029,7 @@ end
 
 return Common
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX00000018"><Properties><string name="Name">Dial</string><ProtectedString name="Source"><![CDATA[-- 목: 목 돌리기 다이얼 — 목 주위를 빙글 도는 바늘이 초록 칸에 들어올 때 탭!
+<Item class="ModuleScript" referent="RBX0000001A"><Properties><string name="Name">Dial</string><ProtectedString name="Source"><![CDATA[-- 목: 목 돌리기 다이얼 — 목 주위를 빙글 도는 바늘이 초록 칸에 들어올 때 탭!
 -- 탭할 때마다 도는 방향이 바뀜 (고개를 좌우로 돌리는 느낌)
 
 local Util = require(script.Parent.Parent:WaitForChild("Util"))
@@ -6772,7 +8213,7 @@ end
 
 return Dial
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX00000019"><Properties><string name="Name">Hold</string><ProtectedString name="Source"><![CDATA[-- 허리: 꾹 누르기 — 눌러서 압력 원을 키우고 초록 구간에서 놓기 (프로토타입 그대로)
+<Item class="ModuleScript" referent="RBX0000001B"><Properties><string name="Name">Hold</string><ProtectedString name="Source"><![CDATA[-- 허리: 꾹 누르기 — 눌러서 압력 원을 키우고 초록 구간에서 놓기 (프로토타입 그대로)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -6924,7 +8365,7 @@ end
 
 return Hold
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX0000001A"><Properties><string name="Name">Reflex</string><ProtectedString name="Source"><![CDATA[-- 무릎: 반사망치 바 — 가로 바 위를 왔다 갔다 하는 망치를 정중앙에서 탭!
+<Item class="ModuleScript" referent="RBX0000001C"><Properties><string name="Name">Reflex</string><ProtectedString name="Source"><![CDATA[-- 무릎: 반사망치 바 — 가로 바 위를 왔다 갔다 하는 망치를 정중앙에서 탭!
 -- 완벽할수록 망치가 빨라짐
 
 local Util = require(script.Parent.Parent:WaitForChild("Util"))
@@ -7049,7 +8490,7 @@ end
 
 return Reflex
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX0000001B"><Properties><string name="Name">Swing</string><ProtectedString name="Source"><![CDATA[-- 어깨: 망치 내려치기 — 뼈 그림 위로 망치가 휘둘러 내려올 때, 뼈에 "딱" 닿는 순간 탭!
+<Item class="ModuleScript" referent="RBX0000001D"><Properties><string name="Name">Swing</string><ProtectedString name="Source"><![CDATA[-- 어깨: 망치 내려치기 — 뼈 그림 위로 망치가 휘둘러 내려올 때, 뼈에 "딱" 닿는 순간 탭!
 -- 너무 빨리 = 스윽(헛스윙), 너무 늦게 = 뼈를 세게 때려서 아야
 
 local Util = require(script.Parent.Parent:WaitForChild("Util"))

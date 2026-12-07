@@ -3,6 +3,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
+local ServerStorage = game:GetService("ServerStorage")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 local L = Config.Layout
@@ -180,11 +181,12 @@ local function herbCabinet(parent)
 	return model
 end
 
-local function treatmentBed(parent)
+local function treatmentBed(parent, b)
+	b = b or 1
 	local model = Instance.new("Model")
-	model.Name = "TreatmentBed"
+	model.Name = b == 1 and "TreatmentBed" or ("TreatmentBed" .. b)
 	model.Parent = parent
-	local c, s = L.bedCenter, L.bedSize
+	local c, s = L.bedCenter + Vector3.new(0, 0, (b - 1) * 12), L.bedSize
 	local f = L.floorY
 	-- 다리 4개
 	for _, sx in ipairs({ -1, 1 }) do
@@ -242,6 +244,34 @@ local function treatmentBed(parent)
 	prompt.MaxActivationDistance = 12
 	prompt.RequiresLineOfSight = false
 	prompt.Parent = mattress
+	mattress:SetAttribute("Bed", b)
+	-- 침대 위 타이머 (다음 손님까지 / 기다리는 시간). 서버가 글자를 바꿈
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "Timer"
+	bb.Size = UDim2.fromOffset(220, 46)
+	bb.StudsOffset = Vector3.new(0, 6, 0)
+	bb.MaxDistance = 80
+	bb.Enabled = false
+	bb.Parent = mattress
+	local tl = Instance.new("TextLabel")
+	tl.Name = "Text"
+	tl.Size = UDim2.fromScale(1, 1)
+	tl.BackgroundColor3 = Color3.fromRGB(24, 28, 34)
+	tl.BackgroundTransparency = 0.2
+	tl.TextColor3 = Color3.fromRGB(255, 244, 214)
+	tl.Font = Enum.Font.GothamBold
+	tl.TextScaled = true
+	tl.Text = ""
+	tl.Parent = bb
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 12)
+	corner.Parent = tl
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0, 8)
+	pad.PaddingRight = UDim.new(0, 8)
+	pad.PaddingTop = UDim.new(0, 4)
+	pad.PaddingBottom = UDim.new(0, 4)
+	pad.Parent = tl
 	-- 옆 작은 탁자
 	block(model, "SideTable", Vector3.new(2.4, 3, 2.4), c.X - s.X / 2 - 2, f, c.Z - 0.5, WOOD, Enum.Material.Wood)
 	part(model, {
@@ -343,6 +373,68 @@ local function buildClinic(i)
 	block(building, "CrossBox", Vector3.new(5, 5, 0.8), 0, 16.6, 11.4, Color3.fromRGB(250, 250, 250))
 	block(building, "CrossV", Vector3.new(1.3, 4, 0.3), 0, 17.1, 11.9, Color3.fromRGB(210, 40, 40), Enum.Material.Neon)
 	block(building, "CrossH", Vector3.new(4, 1.3, 0.3), 0, 18.45, 11.9, Color3.fromRGB(210, 40, 40), Enum.Material.Neon)
+	-- 문 표지판 OPEN / CLOSED (의사가 [E]로 바꿈)
+	local doorSign = block(building, "DoorSign", Vector3.new(3.4, 1.6, 0.25), 6.6, 4.2, 11.1, Color3.fromRGB(250, 246, 236))
+	local signText = surfaceText(doorSign, Enum.NormalId.Back, "CLOSED", Color3.fromRGB(200, 50, 40))
+	signText.Name = "SignText"
+	local openPrompt = Instance.new("ProximityPrompt")
+	openPrompt.Name = "OpenPrompt"
+	openPrompt.ActionText = "OPEN / CLOSE"
+	openPrompt.ObjectText = "문 표지판"
+	openPrompt.KeyboardKeyCode = Enum.KeyCode.F
+	openPrompt.HoldDuration = 0
+	openPrompt.MaxActivationDistance = 10
+	openPrompt.RequiresLineOfSight = false
+	openPrompt.Parent = doorSign
+	-- 지붕 위 원장 얼굴 프로필
+	local anchor = part(building, {
+		Name = "ProfileAnchor",
+		Size = Vector3.new(1, 1, 1),
+		Position = Vector3.new(0, 25, 8),
+		Transparency = 1,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+	})
+	local prof = Instance.new("BillboardGui")
+	prof.Name = "Profile"
+	prof.Size = UDim2.fromScale(9, 10.5)
+	prof.LightInfluence = 0
+	prof.MaxDistance = 400
+	prof.Enabled = false
+	prof.Parent = anchor
+	local frame = Instance.new("Frame")
+	frame.Size = UDim2.fromScale(1, 0.78)
+	frame.BackgroundColor3 = Color3.fromRGB(255, 252, 244)
+	frame.Parent = prof
+	local fc = Instance.new("UICorner")
+	fc.CornerRadius = UDim.new(0.5, 0)
+	fc.Parent = frame
+	local st = Instance.new("UIStroke")
+	st.Color = Color3.fromRGB(46, 110, 86)
+	st.Thickness = 4
+	st.Parent = frame
+	local face = Instance.new("ImageLabel")
+	face.Name = "Face"
+	face.Size = UDim2.fromScale(1, 1)
+	face.BackgroundTransparency = 1
+	face.Parent = frame
+	local fc2 = Instance.new("UICorner")
+	fc2.CornerRadius = UDim.new(0.5, 0)
+	fc2.Parent = face
+	local nm = Instance.new("TextLabel")
+	nm.Name = "NameLabel"
+	nm.Position = UDim2.fromScale(0, 0.8)
+	nm.Size = UDim2.fromScale(1, 0.2)
+	nm.BackgroundColor3 = Color3.fromRGB(46, 110, 86)
+	nm.TextColor3 = Color3.new(1, 1, 1)
+	nm.Font = Enum.Font.GothamBold
+	nm.TextScaled = true
+	nm.Parent = prof
+	local nc = Instance.new("UICorner")
+	nc.CornerRadius = UDim.new(0.3, 0)
+	nc.Parent = nm
+
 	-- 원장 이름판 (서버가 의사 이름으로 바꿈)
 	local board = block(building, "DoctorBoard", Vector3.new(10, 1.6, 0.4), 11, 7.6, 11.2, Color3.fromRGB(250, 246, 236))
 	local boardText = surfaceText(board, Enum.NormalId.Back, "원장님 (NPC)", Color3.fromRGB(60, 40, 30))
@@ -386,16 +478,44 @@ local function buildClinic(i)
 		block(interior, "SeatBack", Vector3.new(0.5, 2.4, 2.4), 28.9, f + 1.8, z, Color3.fromRGB(100, 140, 130))
 	end
 
-	-- 바닥에 줄 서는 자리 표시
-	for k, pos in ipairs(L.queue) do
-		part(interior, {
-			Name = "QueueMark" .. k,
-			Size = Vector3.new(2.6, 0.05, 2.6),
-			Position = pos + Vector3.new(0, 0.03, 0),
-			Color = Color3.fromRGB(230, 200, 120),
-			CanCollide = false,
-			CastShadow = false,
+	-- 업그레이드로 생기는 것들 (평소엔 ServerStorage 에 보관)
+	local extras = Instance.new("Folder")
+	extras.Name = "Extras"
+	extras.Parent = root
+	treatmentBed(extras, 2)
+	-- 2층 약국
+	local ph = Instance.new("Model")
+	ph.Name = "Pharmacy"
+	ph.Parent = extras
+	block(ph, "PhFloor", Vector3.new(40, 0.6, 30), 0, 16.5, -18, Color3.fromRGB(200, 186, 160))
+	block(ph, "PhWallF", Vector3.new(40, 9, 0.8), 0, 17, -3.4, Color3.fromRGB(226, 236, 226), Enum.Material.Plaster)
+	block(ph, "PhWallB", Vector3.new(40, 9, 0.8), 0, 17, -32.6, Color3.fromRGB(226, 236, 226), Enum.Material.Plaster)
+	block(ph, "PhWallL", Vector3.new(0.8, 9, 30), -19.6, 17, -18, Color3.fromRGB(226, 236, 226), Enum.Material.Plaster)
+	block(ph, "PhWallR", Vector3.new(0.8, 9, 30), 19.6, 17, -18, Color3.fromRGB(226, 236, 226), Enum.Material.Plaster)
+	block(ph, "PhRoof", Vector3.new(42, 0.8, 32), 0, 26, -18, Color3.fromRGB(70, 110, 90))
+	for _, x in ipairs({ -12, 12 }) do
+		part(ph, {
+			Name = "PhWindow",
+			Size = Vector3.new(7, 4, 0.2),
+			Position = Vector3.new(x, 21.5, -2.95),
+			Color = Color3.fromRGB(170, 210, 230),
+			Material = Enum.Material.Glass,
+			Transparency = 0.3,
 		})
+	end
+	local phSign = block(ph, "PhSign", Vector3.new(10, 3, 0.5), 0, 20, -2.8, Color3.fromRGB(40, 120, 80))
+	surfaceText(phSign, Enum.NormalId.Back, "약 국", Color3.fromRGB(255, 255, 255))
+	block(ph, "PhCrossV", Vector3.new(1, 3.4, 0.3), -7.5, 19.8, -2.6, Color3.fromRGB(60, 220, 120), Enum.Material.Neon)
+	block(ph, "PhCrossH", Vector3.new(3.4, 1, 0.3), -7.5, 21, -2.6, Color3.fromRGB(60, 220, 120), Enum.Material.Neon)
+	-- LED 간판 테두리
+	local led = Instance.new("Model")
+	led.Name = "LED"
+	led.Parent = extras
+	for _, y in ipairs({ 10.5, 15.1 }) do
+		block(led, "LedBar", Vector3.new(23, 0.35, 0.3), 0, y, 11.9, Color3.fromRGB(255, 120, 200), Enum.Material.Neon)
+	end
+	for _, x in ipairs({ -11.4, 11.4 }) do
+		block(led, "LedBar", Vector3.new(0.35, 4.6, 0.3), x, 10.5, 11.9, Color3.fromRGB(255, 120, 200), Enum.Material.Neon)
 	end
 
 	-- 칸막이 (진료 공간)
@@ -430,6 +550,11 @@ local function buildClinic(i)
 			d.CFrame = d.CFrame + offset
 		end
 	end
+	local store = ServerStorage:FindFirstChild("ClinicExtras") or Instance.new("Folder")
+	store.Name = "ClinicExtras"
+	store.Parent = ServerStorage
+	extras.Name = "Clinic" .. i
+	extras.Parent = store
 	root.Parent = workspace
 	return root
 end
@@ -512,6 +637,31 @@ local function buildTown()
 	}) do
 		tree(root, pos[1], pos[2])
 	end
+
+	-- 가게: 인테리어 가게(의사), 보험사(환자)
+	local function shop(kind, pos, title, color)
+		local m = Instance.new("Model")
+		m.Name = "Shop_" .. kind
+		m.Parent = root
+		block(m, "Body", Vector3.new(20, 10, 14), pos.X, 0, pos.Z, color, Enum.Material.Plaster)
+		block(m, "Roof", Vector3.new(22, 1, 16), pos.X, 10, pos.Z, Color3.fromRGB(70, 60, 56))
+		local sign = block(m, "Sign", Vector3.new(14, 3, 0.6), pos.X, 6.5, pos.Z - 7.3, Color3.fromRGB(40, 44, 52))
+		surfaceText(sign, Enum.NormalId.Front, title, Color3.fromRGB(255, 236, 170))
+		block(m, "Door", Vector3.new(4, 6, 0.3), pos.X, 0, pos.Z - 7.1, Color3.fromRGB(120, 80, 50), Enum.Material.Wood)
+		local counter = block(m, "Counter", Vector3.new(6, 3, 2), pos.X, 0, pos.Z - 10, WOOD_LIGHT, Enum.Material.Wood)
+		local pr = Instance.new("ProximityPrompt")
+		pr.Name = "ShopPrompt"
+		pr.ActionText = "들어가기"
+		pr.ObjectText = title
+		pr.KeyboardKeyCode = Enum.KeyCode.E
+		pr.HoldDuration = 0
+		pr.MaxActivationDistance = 10
+		pr.RequiresLineOfSight = false
+		pr.Parent = counter
+		counter:SetAttribute("Shop", kind)
+	end
+	shop("interior", Config.Shops.interior, "인테리어 가게", Color3.fromRGB(236, 214, 190))
+	shop("insurance", Config.Shops.insurance, "보험사", Color3.fromRGB(196, 214, 236))
 
 	local spawn = Instance.new("SpawnLocation")
 	spawn.Name = "Spawn"

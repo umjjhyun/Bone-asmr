@@ -57,7 +57,7 @@ local function townHud()
 		Hud.setHint(h.icon .. " " .. h.how .. "\n" .. string.match(j.name, "^%S+") .. " 뼈 틀어짐 · 한의원 침대에서 [E] 치료 받기")
 		Hud.setStatus("🦴 " .. j.name .. " 틀어짐 " .. Config.TH0 .. "°", Color3.fromRGB(255, 190, 150))
 	else
-		Hud.setHint("숨은 위험 찾기 · 인도, 차도, 공원, 골목, 한의원 앞마당")
+		Hud.setHint("숨은 위험 찾기 · 인도, 차도, 공원, 골목, 한의원 앞마당\n보험사(공원 오른쪽)에서 보험 가입 → 치료 끝날 때마다 보험금")
 		Hud.setStatus(nil)
 	end
 end
@@ -135,6 +135,11 @@ local function onInjured(hid, key, first)
 		task.delay(0.5, function()
 			Hud.popText("📖 환자 도감 추가", center() + Vector2.new(0, 20), Color3.fromRGB(255, 226, 150), 26)
 		end)
+		if first then
+			task.delay(1.1, function()
+				Hud.popText("💰 +" .. Config.FIRST_HAZARD_BONUS .. " 첫 발견", center() + Vector2.new(0, 60), Color3.fromRGB(255, 226, 150), 24)
+			end)
+		end
 		Collection.bounce()
 	elseif fresh > 0 then
 		Collection.bounce()
@@ -312,12 +317,16 @@ local function onSelfTreat()
 		end,
 		onHurt = function() end,
 		onDone = function()
-			remotes():WaitForChild("TreatDone"):FireServer()
+			task.spawn(function()
+				pcall(function()
+					remotes():WaitForChild("TreatDone"):InvokeServer()
+				end)
+			end)
 		end,
 	})
 end
 
-local function onHealed(hid, keys, doctorName)
+local function onHealed(hid, keys, doctorName, claim)
 	local h = hid and Config.HazardById[hid]
 	state = "town"
 	hazardId = nil
@@ -348,6 +357,7 @@ local function onHealed(hid, keys, doctorName)
 		stat = (h and (h.icon .. " " .. h.name .. " · " .. Config.Joints[h.joint].name .. "\n") or "")
 			.. (#names > 0 and ("모은 뼈소리: " .. table.concat(names, " · ") .. (fresh > 0 and ("  (새 소리 " .. fresh .. "개!)") or ""))
 				or "완벽한 교정 때 뼈소리 수집")
+			.. (claim and (claim.denied and ("\n🛡 " .. claim.tier .. " · 보험금 거절 (의심도 100%)") or ("\n🛡 " .. claim.tier .. " · 보험금 💰 +" .. claim.amount)) or "\n🛡 무보험 · 보험사에서 가입하면 보험금")
 			.. "\n도감 → 🤕 환자 도감에서 다시 듣기",
 		button = "마을로",
 		onClick = function()
@@ -357,7 +367,7 @@ local function onHealed(hid, keys, doctorName)
 	})
 end
 
-function PatientMode.onNotify(kind, a, b, c)
+function PatientMode.onNotify(kind, a, b, c, d)
 	if not active then
 		return
 	end
@@ -372,7 +382,7 @@ function PatientMode.onNotify(kind, a, b, c)
 	elseif kind == "SelfTreat" then
 		task.spawn(onSelfTreat)
 	elseif kind == "Healed" then
-		onHealed(a, b, c)
+		onHealed(a, b, c, d)
 	end
 end
 

@@ -55,6 +55,15 @@
   - 위험요소 겉모습: Config.HazardAssets(무료 모델 id: 골대/공/바나나/자전거) → 서버 Hazards.lua 가 InsertService:LoadAsset 으로 불러와 크기/방향 맞춤(fit), 움직이는 건 followers 로 따라감. 실패 시 임시 도형 유지
   - 원격: ChooseRole, RequestBed, StartTreat, DoctorBusy, TreatFx, TreatDone, Notify(서버→클라: Injured/OnBed/DoctorStarted/SelfTreat/TreatFx/Healed/PatientWaiting/PatientLeft)
 
+## 한의원 운영 / 경제 (2026-12 사용자 요청)
+- 의사: 배정된 한의원 지붕에 얼굴 프로필(BillboardGui, rbxthumb AvatarHeadShot). 문 옆 표지판 [F] OPEN/CLOSE (clinic 속성 Open)
+- 손님: OPEN 이면 침대마다 1명씩(쌓이지 않음). 서버 Main 의 루프가 Mattress 속성 Customer/Treating 관리, 침대 위 Timer 빌보드에 「다음 손님까지 0m32s」/「⏳ 40s」. 40초(CUSTOMER_WAIT) 안에 진찰 안 하면 화나서 감. 간격 20~35초(LED -30%)
+- 손님 NPC 는 각 클라이언트 src/client/Customers.lua 가 속성 보고 그림(문→침대 옆, 💢 나가기). 진찰하는 의사는 Customers.take 로 넘겨받음
+- 계급(Config.Ranks, xp): 실습생(지압=hold) → 인턴(침술=dial) → 레지던트(부항=beat) → 전문의(추나요법=swing) → 명의(정골 교정=reflex). 배운 의술의 손님만 옴. 다친 플레이어도 그 의술 있어야 치료
+- 돈 💰/보석 💎/xp: Config.payFor. 실수 0이면 💎+1, 승급 💎+10. 가게 src/client/Shop.lua + 서버 Remotes.Shop
+- 인테리어 가게(마을 왼쪽): 큰 공사 💰 LED 간판 / 침대 추가(2번 침대) / 2층 약국(진료비 +50%) — ServerStorage.ClinicExtras 에서 꺼내 붙임. 데코 💎 침대/약서랍장/칸막이/바닥 색·재질. Config.GemProducts 에 Developer Product id 넣으면 Robux 충전 버튼
+- 보험사(마을 오른쪽, 환자): 보험 등급(Config.Insurance) 가입 → 치료 끝날 때마다 보험금. 의심도(+30/회, 초당 -0.5) 100 넘으면 지급 거절. 위험 첫 발견 💰+40
+
 ## 게임 안 말투 (사용자 요청 2026-12)
 - AI가 쓴 것 같은 표현 금지. 시스템 문구(UI, 안내, 버튼)는 게임 UI처럼 짧은 명사형/라벨형: "직업 선택", "침대 옆에서 [E] · 다음 환자", "치료 끝"
 - 청유형/말 거는 투 금지: "~할래요?", "~해 볼까요?", "~해 봐요", "~하세요", "~합니다" X. 대사(환자/NPC 말풍선)만 사람 말투

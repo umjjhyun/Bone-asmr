@@ -270,6 +270,33 @@ function Hud.setQueue(text)
 	queueLabel.Text = text or ""
 end
 
+-- 지갑 (💰 / 💎 / 계급 등). 오른쪽 위, 큐 라벨 아래
+local walletLabel = nil
+function Hud.setWallet(text)
+	if not walletLabel then
+		walletLabel = new("TextLabel", {
+			Name = "Wallet",
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -16, 0, 104),
+			Size = UDim2.new(0, 0, 0, 30),
+			AutomaticSize = Enum.AutomaticSize.X,
+			BackgroundColor3 = Color3.fromRGB(60, 46, 30),
+			BackgroundTransparency = 0.1,
+			TextColor3 = Color3.fromRGB(255, 226, 150),
+			Font = FONT,
+			TextSize = 15,
+			Text = "",
+			Visible = false,
+			Parent = gui,
+		}, {
+			Util.corner(15),
+			new("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }),
+		})
+	end
+	walletLabel.Visible = text ~= nil
+	walletLabel.Text = text or ""
+end
+
 function Hud.setHint(text)
 	hint.Visible = text ~= nil
 	hint.Text = text or ""
