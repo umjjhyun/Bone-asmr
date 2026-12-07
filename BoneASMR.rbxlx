@@ -465,6 +465,15 @@ Config.Hazards = {
 		en = "I hurt my back lifting a heavy box.",
 	},
 }
+-- 위험요소 겉모습용 무료 모델 (Creator Store). 서버가 InsertService 로 불러와 임시 도형 대신 씀
+-- 못 불러오면 임시 도형 그대로
+Config.HazardAssets = {
+	goal = 10189652023, -- 축구 골대
+	ball = 14736820577, -- 축구공
+	banana = 97181332392455, -- 바나나 껍질
+	bike = 91358100215341, -- 자전거
+}
+
 Config.HazardById = {}
 for i, h in ipairs(Config.Hazards) do
 	h.index = i
@@ -510,11 +519,137 @@ return Config
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local InsertService = game:GetService("InsertService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 
 local Hazards = {}
 
 local spots = {} -- id → { hit = function(pos) → bool }
 local movers = {} -- 매 프레임 움직이는 것들
+local swaps = {} -- 임시 도형 → 에셋 모델로 바꿀 것들
+local followers = {} -- 움직이는 물체를 따라다니는 에셋 모델
+
+----------------------------------------------------------------
+-- 에셋 모델 불러와서 크기/방향 맞추기
+----------------------------------------------------------------
+local function eachPart(model, fn)
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("BasePart") then
+			fn(d)
+		end
+	end
+end
+
+-- 월드 기준 상자 (min, max)
+local function aabb(model)
+	local mn = Vector3.new(math.huge, math.huge, math.huge)
+	local mx = -mn
+	eachPart(model, function(p)
+		local h = p.Size / 2
+		for _, sx in ipairs({ -1, 1 }) do
+			for _, sy in ipairs({ -1, 1 }) do
+				for _, sz in ipairs({ -1, 1 }) do
+					local w = p.CFrame:PointToWorldSpace(Vector3.new(h.X * sx, h.Y * sy, h.Z * sz))
+					mn = Vector3.new(math.min(mn.X, w.X), math.min(mn.Y, w.Y), math.min(mn.Z, w.Z))
+					mx = Vector3.new(math.max(mx.X, w.X), math.max(mx.Y, w.Y), math.max(mx.Z, w.Z))
+				end
+			end
+		end
+	end)
+	return mn, mx
+end
+
+local function loadModel(id)
+	local ok, res = pcall(function()
+		return InsertService:LoadAsset(id)
+	end)
+	if not ok or not res then
+		warn("[BoneASMR] 에셋 불러오기 실패", id, res)
+		return nil
+	end
+	local model = Instance.new("Model")
+	model.Name = "Asset_" .. id
+	for _, c in ipairs(res:GetChildren()) do
+		c.Parent = model
+	end
+	res:Destroy()
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("BaseScript") or d:IsA("ModuleScript") then
+			d:Destroy()
+		end
+	end
+	local any = false
+	eachPart(model, function(p)
+		any = true
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanTouch = false
+		p.CanQuery = false
+	end)
+	if not any then
+		model:Destroy()
+		return nil
+	end
+	return model
+end
+
+-- opts.size: 가장 긴 변(수평 or 전체), opts.axis: "X"/"Z" 긴 쪽을 이 축으로, opts.at: "bottom"/"center"
+-- 돌려주는 off: 기준 CFrame 에서 모델 피벗까지
+local function fit(model, opts)
+	model:PivotTo(CFrame.new())
+	local mn, mx = aabb(model)
+	local d = mx - mn
+	local long = opts.all and math.max(d.X, d.Y, d.Z) or math.max(d.X, d.Z)
+	if long > 0 then
+		pcall(function()
+			model:ScaleTo(model:GetScale() * opts.size / long)
+		end)
+	end
+	mn, mx = aabb(model)
+	d = mx - mn
+	if (opts.axis == "X" and d.Z > d.X) or (opts.axis == "Z" and d.X > d.Z) then
+		model:PivotTo(CFrame.Angles(0, math.pi / 2, 0) * model:GetPivot())
+		mn, mx = aabb(model)
+	end
+	local c = (mn + mx) / 2
+	local point = opts.at == "center" and c or Vector3.new(c.X, mn.Y, c.Z)
+	return CFrame.new(-point) * model:GetPivot()
+end
+
+local function hide(parts)
+	for _, p in ipairs(parts) do
+		p.Transparency = 1
+		p.CanCollide = false
+		for _, g in ipairs(p:GetChildren()) do
+			if g:IsA("SurfaceGui") or g:IsA("Decal") then
+				g.Enabled = false
+			end
+		end
+	end
+end
+
+-- swap = { key, hide = {파트}, size, axis, at, all, anchor = CFrame 또는 function() → CFrame, spin }
+local function applySwaps(root)
+	for _, sw in ipairs(swaps) do
+		local id = Config.HazardAssets and Config.HazardAssets[sw.key]
+		local model = id and loadModel(id)
+		if model then
+			local off = fit(model, sw)
+			if sw.turn then
+				off = CFrame.Angles(0, sw.turn, 0) * off
+			end
+			local anchor = type(sw.anchor) == "function" and sw.anchor() or sw.anchor
+			model:PivotTo(anchor * off)
+			model.Parent = root
+			hide(sw.hide)
+			if type(sw.anchor) == "function" then
+				table.insert(followers, { model = model, off = off, anchor = sw.anchor })
+			end
+		end
+	end
+end
 
 local function flat(a, b)
 	local d = a - b
@@ -599,6 +734,16 @@ function Hazards.build(M)
 			Color = Color3.fromRGB(250, 210, 60),
 		})
 		local r = rig(ps, c)
+		table.insert(swaps, {
+			key = "bike",
+			hide = { ps[1], ps[2], ps[3] },
+			size = 4.4,
+			axis = "X",
+			at = "bottom",
+			anchor = function()
+				return r.base
+			end,
+		})
 		local t = math.random() * 10
 		local X = 120
 		table.insert(movers, function(dt)
@@ -662,6 +807,19 @@ function Hazards.build(M)
 				CanCollide = false,
 			})
 		end
+		local peels = { p }
+		for _, c in ipairs(root:GetChildren()) do
+			if c.Name == "Peel" then
+				table.insert(peels, c)
+			end
+		end
+		table.insert(swaps, {
+			key = "banana",
+			hide = peels,
+			size = 1.5,
+			at = "bottom",
+			anchor = CFrame.new(25, 0.05, 80) * CFrame.Angles(0, math.rad(30), 0),
+		})
 		spots.banana = {
 			hit = function(pos)
 				return flat(pos, p.Position) < 1.6 and pos.Y < 6
@@ -759,16 +917,17 @@ function Hazards.build(M)
 	------------------------------------------------------------
 	do
 		local gx, gz = 32, 104
+		local goalParts = {}
 		for _, dz in ipairs({ -4, 4 }) do
-			block(root, "GoalPost", Vector3.new(0.4, 5, 0.4), gx, 0, gz + dz, Color3.new(1, 1, 1))
+			table.insert(goalParts, block(root, "GoalPost", Vector3.new(0.4, 5, 0.4), gx, 0, gz + dz, Color3.new(1, 1, 1)))
 		end
-		part(root, {
+		table.insert(goalParts, part(root, {
 			Name = "GoalBar",
 			Size = Vector3.new(0.4, 0.4, 8.4),
 			Position = Vector3.new(gx, 5.2, gz),
 			Color = Color3.new(1, 1, 1),
-		})
-		part(root, {
+		}))
+		table.insert(goalParts, part(root, {
 			Name = "GoalNet",
 			Size = Vector3.new(0.1, 5, 8),
 			Position = Vector3.new(gx + 2, 2.5, gz),
@@ -776,6 +935,14 @@ function Hazards.build(M)
 			Transparency = 0.6,
 			Material = Enum.Material.ForceField,
 			CanCollide = false,
+		}))
+		table.insert(swaps, {
+			key = "goal",
+			hide = goalParts,
+			size = 9,
+			axis = "Z",
+			at = "bottom",
+			anchor = CFrame.new(gx + 1, 0, gz),
 		})
 		local ball = part(root, {
 			Name = "SoccerBall",
@@ -784,6 +951,16 @@ function Hazards.build(M)
 			Position = Vector3.new(6, 0.7, gz),
 			Color = Color3.fromRGB(245, 245, 245),
 			CanCollide = false,
+		})
+		table.insert(swaps, {
+			key = "ball",
+			hide = { ball },
+			size = 1.5,
+			all = true,
+			at = "center",
+			anchor = function()
+				return ball.CFrame
+			end,
 		})
 		local from = Vector3.new(6, 0.7, gz)
 		local to = Vector3.new(gx + 1, 2.5, gz)
@@ -834,6 +1011,8 @@ function Hazards.build(M)
 		spots.box = { prompt = prompt }
 	end
 
+	-- 에셋은 불러오는 데 시간이 걸리니 맵부터 만들고 나중에 바꿈
+	task.spawn(applySwaps, root)
 	return root
 end
 
@@ -842,6 +1021,9 @@ function Hazards.start(canHit, onHit)
 	RunService.Heartbeat:Connect(function(dt)
 		for _, f in ipairs(movers) do
 			f(dt)
+		end
+		for _, fo in ipairs(followers) do
+			fo.model:PivotTo(fo.anchor() * fo.off)
 		end
 	end)
 	if spots.box and spots.box.prompt then

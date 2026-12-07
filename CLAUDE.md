@@ -52,6 +52,7 @@
   - 의사 최대 3명(Config.MAX_DOCTORS), 한의원 3곳 Clinic1~3 (Config.clinicOffset/clinicLayout, x 간격 90). 의사마다 자기 한의원에 NPC 환자 5명 + 다친 플레이어 환자 우선 진찰
   - 환자: src/client/PatientMode.lua. 마을(Town)의 숨은 위험 8종(Config.Hazards, 서버 src/server/Hazards.lua 가 물체+거리 판정) → 다치면 player 속성 Injury/InjuryTheta → 모든 클라이언트의 src/client/InjuryPose.lua 가 매 프레임 애니메이션 위에 관절 Transform 을 꺾음(Config.Joints[].bend/bendAxis, 치료하면 InjuryTheta 줄며 펴짐)+느리게 → 아무 한의원 침대 [E] 치료 받기 → 의사가 치료(TreatFx 로 뼈소리 중계) 또는 의사 없음/30초 지나면 셀프 교정 → Healed
   - 도감 탭: 🩺 의사 도감(NPC 5 + 치료한 플레이어 환자 hazard_xxx) / 🤕 환자 도감(다친 방법 8 + 내 뼈소리). 저장: collection / hazards / pbook
+  - 위험요소 겉모습: Config.HazardAssets(무료 모델 id: 골대/공/바나나/자전거) → 서버 Hazards.lua 가 InsertService:LoadAsset 으로 불러와 크기/방향 맞춤(fit), 움직이는 건 followers 로 따라감. 실패 시 임시 도형 유지
   - 원격: ChooseRole, RequestBed, StartTreat, DoctorBusy, TreatFx, TreatDone, Notify(서버→클라: Injured/OnBed/DoctorStarted/SelfTreat/TreatFx/Healed/PatientWaiting/PatientLeft)
 
 ## 게임 안 말투 (사용자 요청 2026-12)

@@ -463,6 +463,15 @@ Config.Hazards = {
 		en = "I hurt my back lifting a heavy box.",
 	},
 }
+-- 위험요소 겉모습용 무료 모델 (Creator Store). 서버가 InsertService 로 불러와 임시 도형 대신 씀
+-- 못 불러오면 임시 도형 그대로
+Config.HazardAssets = {
+	goal = 10189652023, -- 축구 골대
+	ball = 14736820577, -- 축구공
+	banana = 97181332392455, -- 바나나 껍질
+	bike = 91358100215341, -- 자전거
+}
+
 Config.HazardById = {}
 for i, h in ipairs(Config.Hazards) do
 	h.index = i
