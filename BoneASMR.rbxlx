@@ -489,7 +489,7 @@ function Config.bedLayout(clinicIndex, b)
 	return L
 end
 
--- 의술 (교정 미니게임 = 한의학 치료법). 배워야 그 부위 손님이 옴
+-- 의술 (교정 미니게임 = 한의학 치료법). 기본 골절 교정이라 실습생부터 전부 가능
 Config.Techniques = {
 	hold = { name = "지압", fee = 60 },
 	dial = { name = "침술", fee = 90 },
@@ -498,13 +498,14 @@ Config.Techniques = {
 	reflex = { name = "정골 교정", fee = 200 },
 }
 
--- 의사 계급 (경험치 xp 기준). 계급마다 의술 하나씩 배움
+-- 의사 계급 (경험치 xp 기준). 기본 교정(위 5가지)은 실습생부터 전부 가능
+-- unlock: 상위 계급 미용 시술 (전용 침대 업그레이드 필요 · 준비 중)
 Config.Ranks = {
-	{ name = "실습생", xp = 0, tech = "hold" },
-	{ name = "인턴", xp = 40, tech = "dial" },
-	{ name = "레지던트", xp = 120, tech = "beat" },
-	{ name = "전문의", xp = 250, tech = "swing" },
-	{ name = "명의", xp = 450, tech = "reflex" },
+	{ name = "실습생", xp = 0 },
+	{ name = "인턴", xp = 40, unlock = "미용침" },
+	{ name = "레지던트", xp = 120, unlock = "미용뜸" },
+	{ name = "전문의", xp = 250, unlock = "미용 부항" },
+	{ name = "명의", xp = 450, unlock = "미용 추나" },
 }
 
 function Config.rankOf(xp)
@@ -518,21 +519,11 @@ function Config.rankOf(xp)
 end
 
 function Config.knowsTech(xp, tech)
-	local r = Config.rankOf(xp)
-	for i = 1, r do
-		if Config.Ranks[i].tech == tech then
-			return true
-		end
-	end
-	return false
+	-- 기본 의술은 계급 상관없이 가능
+	return Config.Techniques[tech] ~= nil
 end
 
 function Config.techRank(tech)
-	for i, rk in ipairs(Config.Ranks) do
-		if rk.tech == tech then
-			return i, rk
-		end
-	end
 	return 1, Config.Ranks[1]
 end
 
@@ -1959,7 +1950,7 @@ startTreat.OnServerInvoke = function(player)
 	if not info then
 		return nil
 	end
-	-- 그 부위 의술을 배워야 치료 가능
+	-- 의술 확인 (기본 교정은 전부 가능. 나중에 미용 시술 계급 제한용)
 	local h = Config.HazardById[info.hazard]
 	local fix = Config.Joints[h.joint].fix
 	local dd = playerData[player]
@@ -4969,7 +4960,7 @@ return InjuryPose
 <Item class="LocalScript" referent="RBX0000000F"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[-- 클라이언트 시작점: 게임 흐름
 -- 타이틀 → 역할 고르기
 --   의사: 한의원 배정 → 문 표지판 OPEN → 손님이 한 명씩 옴(Customers.lua) → 침대 [E] 진찰
---         → 아픈 곳 찾기 → 교정(의술) → 진료비/경험치 → 계급 오르면 새 의술
+--         → 아픈 곳 찾기 → 교정(의술) → 진료비/경험치 → 계급
 --         다친 플레이어가 침대에 누우면 그 환자 먼저
 --   환자: PatientMode.lua (마을에서 위험 찾기 → 다침 → 침대 → 치료)
 
@@ -5280,7 +5271,7 @@ startFix = function(patient)
 end
 
 ----------------------------------------------------------------
--- 결과: 진료비/경험치, 계급 오르면 새 의술
+-- 결과: 진료비/경험치, 계급
 ----------------------------------------------------------------
 local function collectedKeys()
 	local keys, names = {}, {}
@@ -5310,12 +5301,12 @@ local function rankUpFx(res)
 	end
 	local r = Config.rankOf(player:GetAttribute("XP") or 0)
 	local rk = Config.Ranks[r]
-	local tech = Config.Techniques[rk.tech]
+	local extra = rk.unlock and (" · " .. rk.unlock .. " (전용 침대 · 준비 중)") or ""
 	task.delay(0.6, function()
 		Sfx.play("chime", 1, 0.8)
 		Hud.flash(0.4, Color3.fromRGB(255, 226, 150))
 		Hud.popText(
-			"🎓 " .. res.rankUp .. " 승급 · " .. (tech and tech.name or "") .. " 배움 · 💎 +10",
+			"🎓 " .. res.rankUp .. " 승급 · 💎 +10" .. extra,
 			workspace.CurrentCamera.ViewportSize / 2 + Vector2.new(0, -60),
 			Color3.fromRGB(255, 226, 150),
 			32
@@ -6527,7 +6518,7 @@ function RoleSelect.run(gui, onChosen)
 			docTitle.Text = "의사  " .. n .. "/" .. Config.MAX_DOCTORS
 			setDesc(
 				doctorBtn,
-				"한의원 1곳 담당\n문 OPEN 하면 손님이 한 명씩\n계급 올라 의술 배우기 · 진료비로 인테리어"
+				"한의원 1곳 담당\n문 OPEN 하면 손님이 한 명씩\n골절 교정 · 진료비로 인테리어"
 					.. (n >= Config.MAX_DOCTORS and "\n(자리 없음)" or "")
 			)
 			task.wait(0.5)

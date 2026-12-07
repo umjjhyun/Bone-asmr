@@ -49,7 +49,7 @@
 - 교정은 부위마다 다른 타이밍 미니게임 (src/client/fix/, Config.Patients[n].fix): 무릎 reflex(가로 바 중앙에 망치), 어깨 swing(망치가 뼈에 닿는 순간), 목 dial(도는 바늘이 초록 칸에), 허리 hold(꾹 누르기), 발목 beat(줄어드는 링 리듬). 판정/뼈소리/수집/상태는 fix/Common.lua 공통
 - 1인용부터. 나중에 여러 명도 가능하게 (환자는 각 클라이언트에만 복제되는 구조라 서로 겹치지 않음)
 - 멀티(2026-12): 서버 최대 15명(서버 크기는 Creator Dashboard 에서 직접 설정, API 키 권한 없음). 타이틀 뒤 역할 선택(src/client/RoleSelect.lua)
-  - 의사 최대 3명(Config.MAX_DOCTORS), 한의원 3곳 Clinic1~3 (Config.clinicOffset/clinicLayout, x 간격 90). 의사마다 자기 한의원에 NPC 환자 5명 + 다친 플레이어 환자 우선 진찰
+  - 의사 최대 3명(Config.MAX_DOCTORS), 한의원 3곳 Clinic1~3 (Config.clinicOffset/clinicLayout, x 간격 90). 의사마다 자기 한의원 배정, OPEN 이면 손님(NPC) + 다친 플레이어 환자 우선 진찰
   - 환자: src/client/PatientMode.lua. 마을(Town)의 숨은 위험 8종(Config.Hazards, 서버 src/server/Hazards.lua 가 물체+거리 판정) → 다치면 player 속성 Injury/InjuryTheta → 모든 클라이언트의 src/client/InjuryPose.lua 가 매 프레임 애니메이션 위에 관절 Transform 을 꺾음(Config.Joints[].bend/bendAxis, 치료하면 InjuryTheta 줄며 펴짐)+느리게 → 아무 한의원 침대 [E] 치료 받기 → 의사가 치료(TreatFx 로 뼈소리 중계) 또는 의사 없음/30초 지나면 셀프 교정 → Healed
   - 도감 탭: 🩺 의사 도감(NPC 5 + 치료한 플레이어 환자 hazard_xxx) / 🤕 환자 도감(다친 방법 8 + 내 뼈소리). 저장: collection / hazards / pbook
   - 위험요소 겉모습: Config.HazardAssets(무료 모델 id: 골대/공/바나나/자전거) → 서버 Hazards.lua 가 InsertService:LoadAsset 으로 불러와 크기/방향 맞춤(fit), 움직이는 건 followers 로 따라감. 실패 시 임시 도형 유지
@@ -59,7 +59,8 @@
 - 의사: 배정된 한의원 지붕에 얼굴 프로필(BillboardGui, rbxthumb AvatarHeadShot). 문 옆 표지판 [F] OPEN/CLOSE (clinic 속성 Open)
 - 손님: OPEN 이면 침대마다 1명씩(쌓이지 않음). 서버 Main 의 루프가 Mattress 속성 Customer/Treating 관리, 침대 위 Timer 빌보드에 「다음 손님까지 0m32s」/「⏳ 40s」. 40초(CUSTOMER_WAIT) 안에 진찰 안 하면 화나서 감. 간격 20~35초(LED -30%)
 - 손님 NPC 는 각 클라이언트 src/client/Customers.lua 가 속성 보고 그림(문→침대 옆, 💢 나가기). 진찰하는 의사는 Customers.take 로 넘겨받음
-- 계급(Config.Ranks, xp): 실습생(지압=hold) → 인턴(침술=dial) → 레지던트(부항=beat) → 전문의(추나요법=swing) → 명의(정골 교정=reflex). 배운 의술의 손님만 옴. 다친 플레이어도 그 의술 있어야 치료
+- 계급(Config.Ranks, xp): 실습생 → 인턴 → 레지던트 → 전문의 → 명의. 기본 골절 교정 5가지(지압/침술/부항/추나요법/정골 교정)는 전부 실습생부터 가능
+  - 상위 계급은 미용 시술(미용침, 미용뜸 등, Ranks[].unlock)용. 추나 침대가 아니라 업그레이드로 들이는 새 침대에서 할 예정 (아직 안 만듦)
 - 돈 💰/보석 💎/xp: Config.payFor. 실수 0이면 💎+1, 승급 💎+10. 가게 src/client/Shop.lua + 서버 Remotes.Shop
 - 인테리어 가게(마을 왼쪽): 큰 공사 💰 LED 간판 / 침대 추가(2번 침대) / 2층 약국(진료비 +50%) — ServerStorage.ClinicExtras 에서 꺼내 붙임. 데코 💎 침대/약서랍장/칸막이/바닥 색·재질. Config.GemProducts 에 Developer Product id 넣으면 Robux 충전 버튼
 - 보험사(마을 오른쪽, 환자): 보험 등급(Config.Insurance) 가입 → 치료 끝날 때마다 보험금. 의심도(+30/회, 초당 -0.5) 100 넘으면 지급 거절. 위험 첫 발견 💰+40

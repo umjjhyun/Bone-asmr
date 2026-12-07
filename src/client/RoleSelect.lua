@@ -181,7 +181,7 @@ function RoleSelect.run(gui, onChosen)
 			docTitle.Text = "의사  " .. n .. "/" .. Config.MAX_DOCTORS
 			setDesc(
 				doctorBtn,
-				"한의원 1곳 담당\n문 OPEN 하면 손님이 한 명씩\n계급 올라 의술 배우기 · 진료비로 인테리어"
+				"한의원 1곳 담당\n문 OPEN 하면 손님이 한 명씩\n골절 교정 · 진료비로 인테리어"
 					.. (n >= Config.MAX_DOCTORS and "\n(자리 없음)" or "")
 			)
 			task.wait(0.5)

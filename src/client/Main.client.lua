@@ -1,7 +1,7 @@
 -- 클라이언트 시작점: 게임 흐름
 -- 타이틀 → 역할 고르기
 --   의사: 한의원 배정 → 문 표지판 OPEN → 손님이 한 명씩 옴(Customers.lua) → 침대 [E] 진찰
---         → 아픈 곳 찾기 → 교정(의술) → 진료비/경험치 → 계급 오르면 새 의술
+--         → 아픈 곳 찾기 → 교정(의술) → 진료비/경험치 → 계급
 --         다친 플레이어가 침대에 누우면 그 환자 먼저
 --   환자: PatientMode.lua (마을에서 위험 찾기 → 다침 → 침대 → 치료)
 
@@ -312,7 +312,7 @@ startFix = function(patient)
 end
 
 ----------------------------------------------------------------
--- 결과: 진료비/경험치, 계급 오르면 새 의술
+-- 결과: 진료비/경험치, 계급
 ----------------------------------------------------------------
 local function collectedKeys()
 	local keys, names = {}, {}
@@ -342,12 +342,12 @@ local function rankUpFx(res)
 	end
 	local r = Config.rankOf(player:GetAttribute("XP") or 0)
 	local rk = Config.Ranks[r]
-	local tech = Config.Techniques[rk.tech]
+	local extra = rk.unlock and (" · " .. rk.unlock .. " (전용 침대 · 준비 중)") or ""
 	task.delay(0.6, function()
 		Sfx.play("chime", 1, 0.8)
 		Hud.flash(0.4, Color3.fromRGB(255, 226, 150))
 		Hud.popText(
-			"🎓 " .. res.rankUp .. " 승급 · " .. (tech and tech.name or "") .. " 배움 · 💎 +10",
+			"🎓 " .. res.rankUp .. " 승급 · 💎 +10" .. extra,
 			workspace.CurrentCamera.ViewportSize / 2 + Vector2.new(0, -60),
 			Color3.fromRGB(255, 226, 150),
 			32

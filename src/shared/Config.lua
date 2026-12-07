@@ -487,7 +487,7 @@ function Config.bedLayout(clinicIndex, b)
 	return L
 end
 
--- 의술 (교정 미니게임 = 한의학 치료법). 배워야 그 부위 손님이 옴
+-- 의술 (교정 미니게임 = 한의학 치료법). 기본 골절 교정이라 실습생부터 전부 가능
 Config.Techniques = {
 	hold = { name = "지압", fee = 60 },
 	dial = { name = "침술", fee = 90 },
@@ -496,13 +496,14 @@ Config.Techniques = {
 	reflex = { name = "정골 교정", fee = 200 },
 }
 
--- 의사 계급 (경험치 xp 기준). 계급마다 의술 하나씩 배움
+-- 의사 계급 (경험치 xp 기준). 기본 교정(위 5가지)은 실습생부터 전부 가능
+-- unlock: 상위 계급 미용 시술 (전용 침대 업그레이드 필요 · 준비 중)
 Config.Ranks = {
-	{ name = "실습생", xp = 0, tech = "hold" },
-	{ name = "인턴", xp = 40, tech = "dial" },
-	{ name = "레지던트", xp = 120, tech = "beat" },
-	{ name = "전문의", xp = 250, tech = "swing" },
-	{ name = "명의", xp = 450, tech = "reflex" },
+	{ name = "실습생", xp = 0 },
+	{ name = "인턴", xp = 40, unlock = "미용침" },
+	{ name = "레지던트", xp = 120, unlock = "미용뜸" },
+	{ name = "전문의", xp = 250, unlock = "미용 부항" },
+	{ name = "명의", xp = 450, unlock = "미용 추나" },
 }
 
 function Config.rankOf(xp)
@@ -516,21 +517,11 @@ function Config.rankOf(xp)
 end
 
 function Config.knowsTech(xp, tech)
-	local r = Config.rankOf(xp)
-	for i = 1, r do
-		if Config.Ranks[i].tech == tech then
-			return true
-		end
-	end
-	return false
+	-- 기본 의술은 계급 상관없이 가능
+	return Config.Techniques[tech] ~= nil
 end
 
 function Config.techRank(tech)
-	for i, rk in ipairs(Config.Ranks) do
-		if rk.tech == tech then
-			return i, rk
-		end
-	end
 	return 1, Config.Ranks[1]
 end
 

@@ -751,7 +751,7 @@ startTreat.OnServerInvoke = function(player)
 	if not info then
 		return nil
 	end
-	-- 그 부위 의술을 배워야 치료 가능
+	-- 의술 확인 (기본 교정은 전부 가능. 나중에 미용 시술 계급 제한용)
 	local h = Config.HazardById[info.hazard]
 	local fix = Config.Joints[h.joint].fix
 	local dd = playerData[player]
