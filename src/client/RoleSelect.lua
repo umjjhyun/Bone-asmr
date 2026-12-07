@@ -55,7 +55,7 @@ function RoleSelect.run(gui, onChosen)
 		Position = UDim2.new(0, 0, 0, 16),
 		Size = UDim2.new(1, 0, 0, 32),
 		BackgroundTransparency = 1,
-		Text = "누구로 플레이할까요?",
+		Text = "누구로 할래요?",
 		Font = FONT,
 		TextSize = 26,
 		TextColor3 = Color3.fromRGB(46, 110, 86),
@@ -67,7 +67,7 @@ function RoleSelect.run(gui, onChosen)
 		Position = UDim2.new(0.5, 0, 1, -12),
 		Size = UDim2.new(1, -40, 0, 20),
 		BackgroundTransparency = 1,
-		Text = "※ 게임 연출이며 실제 치료 효과와는 관계없어요",
+		Text = "※ 게임일 뿐이에요. 실제 치료 효과는 없어요",
 		Font = FONT_REG,
 		TextSize = 12,
 		TextColor3 = Color3.fromRGB(160, 150, 140),
@@ -172,7 +172,7 @@ function RoleSelect.run(gui, onChosen)
 	end
 	setDesc(
 		patientBtn,
-		"마을에 숨은 위험 " .. #Config.Hazards .. "가지를 찾아 다쳐 보세요.\n뼈가 틀어지면 아무 한의원 침대에서 치료받고, 다친 방법과 내 뼈소리를 모아요."
+		"마을 곳곳에 다칠 만한 데가 " .. #Config.Hazards .. "군데 숨어 있어요.\n다치면 아무 한의원에나 가서 치료받아요. 어떻게 다쳤는지, 내 뼈에서 무슨 소리가 났는지 도감에 남아요."
 	)
 	-- 의사 자리 수는 계속 갱신
 	task.spawn(function()
@@ -181,8 +181,8 @@ function RoleSelect.run(gui, onChosen)
 			docTitle.Text = "의사  " .. n .. "/" .. Config.MAX_DOCTORS
 			setDesc(
 				doctorBtn,
-				"한의원 하나를 맡아요.\n줄 선 환자와, 다쳐서 찾아온 플레이어 환자를 진찰하고 교정해요."
-					.. (n >= Config.MAX_DOCTORS and "\n(자리 없음)" or "")
+				"한의원 하나를 맡아요.\n줄 서 있는 환자들이랑, 다쳐서 찾아온 플레이어를 봐 주면 돼요."
+					.. (n >= Config.MAX_DOCTORS and "\n(자리가 다 찼어요)" or "")
 			)
 			task.wait(0.5)
 		end

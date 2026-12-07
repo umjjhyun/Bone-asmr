@@ -54,10 +54,10 @@ local function townHud()
 	if hazardId then
 		local h = Config.HazardById[hazardId]
 		local j = Config.Joints[h.joint]
-		Hud.setHint(h.icon .. " " .. h.how .. "\n" .. j.name .. " 뼈가 틀어졌어요! 아무 한의원 침대 옆에서 [E] 치료 받기")
+		Hud.setHint(h.icon .. " " .. h.how .. "\n" .. string.match(j.name, "^%S+") .. " 쪽 뼈가 틀어졌어요. 가까운 한의원 침대 옆에서 [E]")
 		Hud.setStatus("🦴 " .. j.name .. " 틀어짐 " .. Config.TH0 .. "°", Color3.fromRGB(255, 190, 150))
 	else
-		Hud.setHint("마을 곳곳에 숨은 위험을 찾아 보세요… 인도, 차도, 공원, 골목, 한의원 앞마당을 잘 살펴요!")
+		Hud.setHint("마을에 다칠 만한 데가 숨어 있어요. 인도, 차도, 공원, 골목, 한의원 앞마당 쪽을 돌아다녀 보세요")
 		Hud.setStatus(nil)
 	end
 end
@@ -133,7 +133,7 @@ local function onInjured(hid, key, first)
 	local fresh, isNew = Collection.addPatient(hid, { key })
 	if isNew or first then
 		task.delay(0.5, function()
-			Hud.popText("📖 환자 도감 새 기록!", center() + Vector2.new(0, 20), Color3.fromRGB(255, 226, 150), 26)
+			Hud.popText("📖 도감에 새로 추가!", center() + Vector2.new(0, 20), Color3.fromRGB(255, 226, 150), 26)
 		end)
 		Collection.bounce()
 	elseif fresh > 0 then
@@ -207,13 +207,13 @@ local function onBed(i, doctorName, waitSec)
 		task.spawn(function()
 			local left = waitSec or Config.SELF_TREAT_WAIT
 			while left > 0 and state == "bed" and my == waitToken do
-				Hud.setHint(doctorName .. " 선생님을 부르는 중… (" .. left .. "초 안에 안 오면 직접 치료해요)")
+				Hud.setHint(doctorName .. " 선생님 기다리는 중… " .. left .. "초 지나면 혼자 해 봐요")
 				task.wait(1)
 				left = left - 1
 			end
 		end)
 	else
-		Hud.setHint("이 한의원엔 의사가 없어요… 원장님(NPC)이 오고 있어요")
+		Hud.setHint("여긴 지금 의사가 없네요. 원장님이 오는 중이에요")
 	end
 	if me then
 		setThetaStatus(me.theta)
@@ -224,7 +224,7 @@ local function onDoctorStarted(name)
 	waitToken = waitToken + 1
 	Hud.hideBubble()
 	Hud.setChip("치료 중 · " .. name .. " 선생님", Color3.fromRGB(46, 110, 86))
-	Hud.setHint(name .. " 선생님이 치료 중이에요. 가만히 누워서 뼈소리를 들어 보세요!")
+	Hud.setHint(name .. " 선생님이 치료해 주는 중이에요. 누워서 뼈소리 들어 보세요")
 	Sfx.play("chime", 0.5)
 end
 
@@ -284,15 +284,15 @@ local function onSelfTreat()
 	Hud.setBubbleAnchor(function()
 		return Config.clinicLayout(clinicIndex).bedCenter + Vector3.new(-3, 6, 0)
 	end)
-	Hud.showBubble("원장님 (NPC)", "의사 선생님이 없으니 내가 알려줄게요. 직접 교정해 봐요!", "No doctor here. Fix it yourself!")
-	Hud.setChip("셀프 교정 · " .. data.part, Color3.fromRGB(46, 110, 86))
+	Hud.showBubble("원장님 (NPC)", "지금 봐 줄 선생님이 없네요. 내가 알려 줄 테니까 직접 맞춰 봐요.", "No doctor here. Fix it yourself!")
+	Hud.setChip("혼자 교정 · " .. data.part, Color3.fromRGB(46, 110, 86))
 	task.wait(1.6)
 	if state ~= "self" then
 		return
 	end
 	Hud.hideBubble()
 	local method = deps.fixMethods[data.fix] or deps.fixMethods.hold
-	Hud.setChip("셀프 교정 · " .. data.part .. " · " .. (method.title or ""), Color3.fromRGB(46, 110, 86))
+	Hud.setChip("혼자 교정 · " .. data.part .. " · " .. (method.title or ""), Color3.fromRGB(46, 110, 86))
 	Hud.setHint(method.hint or "탭!")
 	local focus = me:painPosition()
 	CamCtl.moveTo(CFrame.lookAt(focus + Vector3.new(0.4, 6.5, 5), focus), 0.7)
@@ -326,6 +326,8 @@ local function onHealed(hid, keys, doctorName)
 	CamCtl.exit()
 	Hud.hideBubble()
 	Hud.setStatus(nil)
+	Hud.setHint(nil)
+	Hud.setChip("PATIENT · 환자", Color3.fromRGB(170, 90, 60))
 	Collection.setEnabled(true)
 	local fresh = 0
 	local names = {}
@@ -340,13 +342,13 @@ local function onHealed(hid, keys, doctorName)
 	end
 	Sfx.play("chime", 0.7)
 	Hud.card({
-		kick = "치료 완료!",
-		text = doctorName and ("“" .. doctorName .. " 선생님, 고마워요! 다 나았어요!”") or "“혼자서도 해냈다! 다 나았어요!”",
+		kick = "치료 끝!",
+		text = doctorName and ("“" .. doctorName .. " 선생님 고마워요! 이제 하나도 안 아파요”") or "“혼자서 고쳤다! 이제 안 아파요”",
 		stat = (h and (h.icon .. " " .. h.name .. " · " .. Config.Joints[h.joint].name .. "\n") or "")
 			.. (#names > 0 and ("내 뼈소리: " .. table.concat(names, " · ") .. (fresh > 0 and ("  (새 소리 " .. fresh .. "개!)") or ""))
-				or "완벽한 교정이 나오면 내 뼈소리를 모을 수 있어요")
-			.. "\n왼쪽 아래 도감 → 🤕 환자 도감에서 들어 보세요",
-		button = "다시 마을로",
+				or "완벽하게 맞추면 내 뼈소리가 모여요")
+			.. "\n왼쪽 아래 도감의 🤕 환자 도감 탭에서 다시 들을 수 있어요",
+		button = "마을로 돌아가기",
 		onClick = function()
 			deps.setControls(true)
 			townHud()

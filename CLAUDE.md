@@ -54,6 +54,10 @@
   - 도감 탭: 🩺 의사 도감(NPC 5 + 치료한 플레이어 환자 hazard_xxx) / 🤕 환자 도감(다친 방법 8 + 내 뼈소리). 저장: collection / hazards / pbook
   - 원격: ChooseRole, RequestBed, StartTreat, DoctorBusy, TreatFx, TreatDone, Notify(서버→클라: Injured/OnBed/DoctorStarted/SelfTreat/TreatFx/Healed/PatientWaiting/PatientLeft)
 
+## 게임 안 말투 (사용자 요청 2026-12)
+- AI가 쓴 것 같은 딱딱하고 뻔한 표현 금지. 실제 사람이 하는 말처럼 짧고 자연스럽게 ("~하세요/~합니다" 안내문체, "결론적으로", "~에 기여" 같은 말 X)
+- 사실/숫자/의미는 그대로, 없는 내용 추가 금지. 문장 길이는 맥락 따라 들쭉날쭉해도 됨. 과장된 감성 표현, 미사여구 빼기
+
 ## 코드 구조
 - `default.project.json` Rojo 프로젝트. `python3 tools/build_place.py` → `BoneASMR.rbxlx` (Rojo 없이 스튜디오에서 바로 열기용, src 수정 후 다시 빌드)
 - `src/shared/Config.lua` 수치, 환자 데이터, 맵 배치

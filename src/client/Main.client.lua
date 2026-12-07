@@ -120,9 +120,9 @@ local function enterClinic()
 	Collection.setEnabled(true)
 	Hud.setQueue("대기 환자 " .. math.max(0, N - cur + 1) .. "명")
 	if occupantWaiting() then
-		Hud.setHint("다친 플레이어 환자가 침대에 누워 있어요! 침대 옆에서 [E]를 눌러 진찰하세요")
+		Hud.setHint("다친 사람이 침대에 누워 있어요. 침대 옆에서 [E]를 눌러 봐 주세요")
 	else
-		Hud.setHint("진료 침대 옆에서 [E]를 눌러 맨 앞 환자를 부르세요")
+		Hud.setHint("침대 옆에서 [E]를 누르면 맨 앞 환자가 와요")
 	end
 	treatingPlayer = nil
 	pcall(function()
@@ -220,7 +220,7 @@ setupExam = function(patient)
 		Hud.setQueue("환자 " .. cur .. " / " .. N .. " · " .. data.who)
 	end
 	Hud.setChip("STEP 1 · SEARCH WRONG POINT", Color3.fromRGB(150, 50, 40))
-	Hud.setHint("돋보기를 움직여 아픈 곳을 찾으세요 — 가까울수록 붉게 달아올라요. 찾았다 싶으면 클릭!")
+	Hud.setHint("돋보기를 움직여서 아픈 데를 찾아요. 가까울수록 빨개져요. 여기다 싶으면 클릭!")
 	-- 말풍선은 환자 머리 위를 따라다님
 	local head = patient.model:FindFirstChild("Head")
 	Hud.setBubbleAnchor(function()
@@ -256,8 +256,8 @@ runSearch = function(patient)
 		onFound = function(finishSearch)
 			revertToken = revertToken + 1
 			Sfx.play("chime", 0.7)
-			Hud.showBubble(nil, "네, 바로 거기예요!", "Yes, right there!")
-			Hud.setHint("찾았다! 오른쪽 아래 Fix 버튼을 눌러 교정해 봅시다.")
+			Hud.showBubble(nil, "아, 거기요 거기!", "Yes, right there!")
+			Hud.setHint("찾았다! 오른쪽 아래 Fix를 눌러서 맞춰 볼까요?")
 			Hud.showFixButton(function()
 				finishSearch()
 				local ok, err = xpcall(function()
@@ -334,8 +334,8 @@ local function showEnd()
 		remotes.DayFinished:FireServer(stars, N)
 	end
 	Hud.card({
-		kick = "오늘의 진료 끝",
-		text = "환자 " .. N .. "명 모두 완치  " .. s,
+		kick = "오늘 진료 끝!",
+		text = "환자 " .. N .. "명 다 고쳤어요  " .. s,
 		stat = "완벽한 교정 " .. total.perfect .. "회 · 약한 교정 " .. total.soft .. "회 · 실수 " .. pen .. "회",
 		button = "다시 하기",
 		onClick = function()
@@ -365,7 +365,7 @@ local function showPlayerResult(patient)
 	task.wait(0.4)
 	CamCtl.exit()
 	Hud.card({
-		kick = "플레이어 환자 치료 완료!",
+		kick = "다친 사람 치료 끝!",
 		text = "“" .. data.done .. "”",
 		stat = data.who
 			.. "\n완벽한 교정 "
@@ -375,8 +375,8 @@ local function showPlayerResult(patient)
 			.. "회 · 실수 "
 			.. (stats.hurt + stats.wrong)
 			.. "회"
-			.. (#names > 0 and ("\n수집한 뼈소리: " .. table.concat(names, " · ") .. (fresh > 0 and ("  (새 소리 " .. fresh .. "개!)") or "")) or ""),
-		button = "진료 계속하기",
+			.. (#names > 0 and ("\n모은 뼈소리: " .. table.concat(names, " · ") .. (fresh > 0 and ("  (새 소리 " .. fresh .. "개!)") or "")) or ""),
+		button = "진료실로",
 		onClick = function()
 			if cur > N then
 				showEnd()
@@ -420,12 +420,12 @@ showResult = function(patient)
 
 	local got
 	if #names > 0 then
-		got = "\n수집한 뼈소리: " .. table.concat(names, " · ") .. (fresh > 0 and ("  (새 소리 " .. fresh .. "개!)") or "")
+		got = "\n모은 뼈소리: " .. table.concat(names, " · ") .. (fresh > 0 and ("  (새 소리 " .. fresh .. "개!)") or "")
 	else
-		got = "\n완벽한 교정을 하면 이 환자의 뼈소리를 모을 수 있어요"
+		got = "\n완벽하게 맞추면 이 환자 뼈소리를 모을 수 있어요"
 	end
 	Hud.card({
-		kick = "치료 완료 · 도감 등록!",
+		kick = "치료 끝! 도감에 들어갔어요",
 		text = "“" .. data.done .. "”",
 		stat = "완벽한 교정 "
 			.. stats.perfect
@@ -435,7 +435,7 @@ showResult = function(patient)
 			.. (stats.hurt + stats.wrong)
 			.. "회"
 			.. got,
-		button = cur >= N and "오늘의 결과 보기" or "다음 환자 부르기",
+		button = cur >= N and "오늘 결과 보기" or "다음 환자 부르기",
 		onClick = function()
 			Hud.fade(1, 0.35)
 			patient:destroy()
@@ -531,11 +531,11 @@ task.spawn(function()
 			if state == "clinic" then
 				Hud.setHint(
 					tostring(a)
-						.. " 님이 "
-						.. (h and h.name or "")
-						.. "(으)로 다쳐서 침대에 누웠어요! 침대 옆에서 [E] — "
+						.. " 님이 다쳐서 왔어요"
+						.. (h and (" (" .. h.name .. ")") or "")
+						.. ". "
 						.. Config.SELF_TREAT_WAIT
-						.. "초 안에 시작하세요"
+						.. "초 안에 침대 옆에서 [E] 눌러 주세요"
 				)
 			end
 		elseif kind == "PatientLeft" then

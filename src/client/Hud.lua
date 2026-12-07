@@ -575,8 +575,8 @@ function Hud.guide(onOk)
 	local f = panel("Guide", 270)
 	label(f, 18, 30, "안내", 26, Color3.fromRGB(46, 110, 86))
 	label(f, 58, 64, "당신은 도수치료 의사입니다.\n환자를 치료하세요.", 21)
-	label(f, 130, 26, "① 아픈 곳 찾기   ② 교정하기   ③ 소리 즐기기", 15, Color3.fromRGB(120, 100, 80), FONT_REG)
-	label(f, 158, 22, "※ 게임 연출이며 실제 치료 효과와는 관계없어요", 12, Color3.fromRGB(160, 150, 140), FONT_REG)
+	label(f, 130, 26, "① 아픈 데 찾기   ② 교정하기   ③ 소리 듣기", 15, Color3.fromRGB(120, 100, 80), FONT_REG)
+	label(f, 158, 22, "※ 게임일 뿐이에요. 실제 치료 효과는 없어요", 12, Color3.fromRGB(160, 150, 140), FONT_REG)
 	button(f, "알겠어요", onOk)
 	return f
 end

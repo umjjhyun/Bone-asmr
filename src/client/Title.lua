@@ -210,7 +210,7 @@ function Title.run(playerGui, ready, onStart)
 			loadText.Text = "Loading... " .. math.floor(p * 100) .. "%"
 		end
 		barBg.Visible = false
-		loadText.Text = "준비 완료!"
+		loadText.Text = "준비됐어요!"
 		loadText.Position = UDim2.new(0.5, 0, 0.74, 66)
 		startBtn.Visible = true
 		local s = new("UIScale", { Scale = 0.5, Parent = startBtn })

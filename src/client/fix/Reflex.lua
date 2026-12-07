@@ -8,7 +8,7 @@ local new = Util.new
 
 local Reflex = {}
 Reflex.title = "반사망치"
-Reflex.hint = "망치가 바의 정중앙(초록)에 올 때 탭!"
+Reflex.hint = "망치가 바 한가운데(초록)에 올 때 탭!"
 
 -- 중앙에서 떨어진 정도(0 = 정중앙, 1 = 끝) → 판정
 local ZONES = { perfect = 0.12, soft = 0.36, weak = 0.7 }
@@ -30,7 +30,7 @@ function Reflex.run(ctx)
 	local panel = fx:track(Common.panel(ctx.hud.fxLayer(), {
 		Position = UDim2.new(0.5, 0, 1, -170),
 		Size = UDim2.fromOffset(W + 40, 120),
-		Title = "🔨 반사망치 — 정중앙을 노려요",
+		Title = "🔨 반사망치 · 한가운데를 노려요",
 	}))
 	local bar = new("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0),

@@ -405,7 +405,7 @@ local function beginSelfTreat(c)
 	c.folder:SetAttribute("Treating", true)
 	notify:FireClient(c.occupant, "SelfTreat", c.index)
 	if c.doctor then
-		notify:FireClient(c.doctor, "PatientLeft", "환자가 직접 치료를 시작했어요")
+		notify:FireClient(c.doctor, "PatientLeft", "환자가 혼자 고치기 시작했어요")
 	end
 end
 
@@ -504,7 +504,7 @@ local function leaveBed(player)
 	local wasDoctorTreating = c.treater ~= nil and c.treater == doctor
 	clearBed(c)
 	if doctor and wasDoctorTreating then
-		notify:FireClient(doctor, "PatientLeft", "환자가 떠났어요")
+		notify:FireClient(doctor, "PatientLeft", "환자가 가 버렸어요")
 	end
 end
 
@@ -528,7 +528,7 @@ chooseRole.OnServerInvoke = function(player, role)
 				return true, c.index
 			end
 		end
-		return false, "의사 자리가 모두 찼어요 (" .. Config.MAX_DOCTORS .. "/" .. Config.MAX_DOCTORS .. ")"
+		return false, "의사 자리가 다 찼어요 (" .. Config.MAX_DOCTORS .. "/" .. Config.MAX_DOCTORS .. ")"
 	elseif role == "patient" then
 		releaseDoctor(player)
 		player:SetAttribute("Role", "patient")
