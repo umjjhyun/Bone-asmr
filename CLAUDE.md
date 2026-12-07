@@ -55,7 +55,8 @@
   - 원격: ChooseRole, RequestBed, StartTreat, DoctorBusy, TreatFx, TreatDone, Notify(서버→클라: Injured/OnBed/DoctorStarted/SelfTreat/TreatFx/Healed/PatientWaiting/PatientLeft)
 
 ## 게임 안 말투 (사용자 요청 2026-12)
-- AI가 쓴 것 같은 딱딱하고 뻔한 표현 금지. 실제 사람이 하는 말처럼 짧고 자연스럽게 ("~하세요/~합니다" 안내문체, "결론적으로", "~에 기여" 같은 말 X)
+- AI가 쓴 것 같은 표현 금지. 시스템 문구(UI, 안내, 버튼)는 게임 UI처럼 짧은 명사형/라벨형: "직업 선택", "침대 옆에서 [E] · 다음 환자", "치료 끝"
+- 청유형/말 거는 투 금지: "~할래요?", "~해 볼까요?", "~해 봐요", "~하세요", "~합니다" X. 대사(환자/NPC 말풍선)만 사람 말투
 - 사실/숫자/의미는 그대로, 없는 내용 추가 금지. 문장 길이는 맥락 따라 들쭉날쭉해도 됨. 과장된 감성 표현, 미사여구 빼기
 
 ## 코드 구조

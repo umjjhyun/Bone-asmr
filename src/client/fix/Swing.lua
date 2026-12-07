@@ -8,7 +8,7 @@ local new = Util.new
 
 local Swing = {}
 Swing.title = "망치 내려치기"
-Swing.hint = "망치가 뼈에 닿는 순간 탭! (늦으면 아파요)"
+Swing.hint = "망치가 뼈에 닿는 순간 탭 · 늦으면 아픔"
 
 local BONE = Color3.fromRGB(246, 238, 214)
 local RAISED = -110 -- 망치를 든 각도

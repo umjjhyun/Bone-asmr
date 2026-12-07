@@ -455,7 +455,7 @@ local function hazardCard(h, got, isFound)
 		Position = UDim2.new(0, 0, 0, 100),
 		Size = UDim2.new(1, 0, 0, 30),
 		BackgroundTransparency = 1,
-		Text = isFound and h.how or "마을 어딘가에 숨어 있어요",
+		Text = isFound and h.how or "마을 어딘가에 숨어 있음",
 		Font = Enum.Font.Gotham,
 		TextSize = 10,
 		TextWrapped = true,
@@ -763,7 +763,7 @@ function Collection.suckIn(patient, hud)
 	Collection.bounce()
 	Sfx.play(Config.BoneSounds[math.random(1, #Config.BoneSounds)].id, 0.5, 1.4)
 	if hud then
-		hud.popText("+ 도감에 추가!", Collection.bookScreenPos() + Vector2.new(60, -40), Color3.fromRGB(255, 226, 150), 26)
+		hud.popText("+ 도감 추가", Collection.bookScreenPos() + Vector2.new(60, -40), Color3.fromRGB(255, 226, 150), 26)
 	end
 end
 

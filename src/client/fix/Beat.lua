@@ -8,7 +8,7 @@ local new = Util.new
 
 local Beat = {}
 Beat.title = "리듬 링"
-Beat.hint = "줄어드는 링이 가운데 원에 겹칠 때 탭! 박자 맞춰서"
+Beat.hint = "줄어드는 링이 가운데 원과 겹칠 때 탭"
 
 local TARGET = 38 -- 가운데 원 반지름(px)
 local START = 170 -- 링 시작 반지름

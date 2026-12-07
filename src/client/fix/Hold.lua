@@ -10,7 +10,7 @@ local new = Util.new
 
 local Hold = {}
 Hold.title = "꾹 누르기"
-Hold.hint = "꾹 누르고 있다가 초록 칸에서 떼요"
+Hold.hint = "꾹 누르다가 초록 칸에서 떼기"
 
 local RING = 190 -- 압력 1.0 일 때 지름(px)
 

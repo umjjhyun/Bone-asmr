@@ -8,7 +8,7 @@ local new = Util.new
 
 local Dial = {}
 Dial.title = "목 돌리기 다이얼"
-Dial.hint = "빙글 도는 바늘이 초록 칸에 들어올 때 탭!"
+Dial.hint = "도는 바늘이 초록 칸에 들어올 때 탭"
 
 local R = 92 -- 다이얼 반지름(px)
 local PERFECT, SOFT, WEAK = 9, 22, 45 -- 판정 각도
