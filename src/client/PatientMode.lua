@@ -11,6 +11,8 @@ local CamCtl = require(script.Parent:WaitForChild("CamCtl"))
 local PatientCtl = require(script.Parent:WaitForChild("PatientCtl"))
 local Sfx = require(script.Parent:WaitForChild("Sfx"))
 local Collection = require(script.Parent:WaitForChild("Collection"))
+local Voice = require(script.Parent:WaitForChild("Voice"))
+local UserInputService = game:GetService("UserInputService")
 
 local PatientMode = {}
 
@@ -24,6 +26,64 @@ local me = nil -- 내 캐릭터를 환자처럼 다루는 PatientCtl
 local stats = nil
 
 local RED = Color3.fromRGB(255, 110, 96)
+
+----------------------------------------------------------------
+-- 「어흐~」 버튼 (침대에 누워 있을 때만, 키보드 V)
+----------------------------------------------------------------
+local voiceButton = nil
+local function showVoice(on)
+	if on and not voiceButton then
+		voiceButton = Instance.new("TextButton")
+		voiceButton.Name = "VoiceButton"
+		voiceButton.AnchorPoint = Vector2.new(1, 0.5)
+		voiceButton.Position = UDim2.new(1, -24, 0.62, 0)
+		voiceButton.Size = UDim2.fromOffset(104, 104)
+		voiceButton.BackgroundColor3 = Color3.fromRGB(255, 236, 200)
+		voiceButton.Text = "😌\n어흐~"
+		voiceButton.Font = Enum.Font.GothamBold
+		voiceButton.TextSize = 24
+		voiceButton.TextColor3 = Color3.fromRGB(120, 70, 40)
+		voiceButton.ZIndex = 20
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(1, 0)
+		c.Parent = voiceButton
+		local st = Instance.new("UIStroke")
+		st.Color = Color3.fromRGB(200, 130, 80)
+		st.Thickness = 4
+		st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		st.Parent = voiceButton
+		local key = Instance.new("TextLabel")
+		key.AnchorPoint = Vector2.new(0.5, 0)
+		key.Position = UDim2.new(0.5, 0, 1, 4)
+		key.Size = UDim2.fromOffset(60, 18)
+		key.BackgroundTransparency = 1
+		key.Text = "[V]"
+		key.Font = Enum.Font.GothamBold
+		key.TextSize = 14
+		key.TextColor3 = Color3.new(1, 1, 1)
+		key.TextStrokeTransparency = 0.4
+		key.Visible = UserInputService.KeyboardEnabled
+		key.Parent = voiceButton
+		voiceButton.Parent = Hud.gui()
+		local function say()
+			if Voice.say() then
+				voiceButton.Size = UDim2.fromOffset(92, 92)
+				task.delay(0.12, function()
+					voiceButton.Size = UDim2.fromOffset(104, 104)
+				end)
+			end
+		end
+		voiceButton.Activated:Connect(say)
+		UserInputService.InputBegan:Connect(function(input, processed)
+			if not processed and input.KeyCode == Enum.KeyCode.V and voiceButton.Visible then
+				say()
+			end
+		end)
+	end
+	if voiceButton then
+		voiceButton.Visible = on
+	end
+end
 
 local function remotes()
 	return ReplicatedStorage:WaitForChild("Remotes")
@@ -57,7 +117,10 @@ local function townHud()
 		Hud.setHint(h.icon .. " " .. h.how .. "\n" .. string.match(j.name, "^%S+") .. " 뼈 틀어짐 · 한의원 침대에서 [E] 치료 받기")
 		Hud.setStatus("🦴 " .. j.name .. " 틀어짐 " .. Config.TH0 .. "°", Color3.fromRGB(255, 190, 150))
 	else
-		Hud.setHint("숨은 위험 찾기 · 인도, 차도, 공원, 골목, 한의원 앞마당\n보험사(공원 오른쪽)에서 보험 가입 → 치료 끝날 때마다 보험금")
+		Hud.setHint(
+			"숨은 위험 찾기 · 인도, 차도, 공원, 골목, 한의원 앞마당"
+				.. (Config.TYCOON and "\n보험사(공원 오른쪽)에서 보험 가입 → 치료 끝날 때마다 보험금" or "")
+		)
 		Hud.setStatus(nil)
 	end
 end
@@ -135,7 +198,7 @@ local function onInjured(hid, key, first)
 		task.delay(0.5, function()
 			Hud.popText("📖 환자 도감 추가", center() + Vector2.new(0, 20), Color3.fromRGB(255, 226, 150), 26)
 		end)
-		if first then
+		if first and Config.TYCOON then
 			task.delay(1.1, function()
 				Hud.popText("💰 +" .. Config.FIRST_HAZARD_BONUS .. " 첫 발견", center() + Vector2.new(0, 60), Color3.fromRGB(255, 226, 150), 24)
 			end)
@@ -194,6 +257,7 @@ local function onBed(i, doctorName, waitSec)
 	end
 	state = "bed"
 	clinicIndex = i
+	showVoice(true)
 	deps.setControls(false)
 	Collection.setEnabled(false)
 	setAnimations(false)
@@ -329,6 +393,7 @@ end
 local function onHealed(hid, keys, doctorName, claim)
 	local h = hid and Config.HazardById[hid]
 	state = "town"
+	showVoice(false)
 	hazardId = nil
 	me = nil
 	waitToken = waitToken + 1
@@ -357,7 +422,7 @@ local function onHealed(hid, keys, doctorName, claim)
 		stat = (h and (h.icon .. " " .. h.name .. " · " .. Config.Joints[h.joint].name .. "\n") or "")
 			.. (#names > 0 and ("모은 뼈소리: " .. table.concat(names, " · ") .. (fresh > 0 and ("  (새 소리 " .. fresh .. "개!)") or ""))
 				or "완벽한 교정 때 뼈소리 수집")
-			.. (claim and (claim.denied and ("\n🛡 " .. claim.tier .. " · 보험금 거절 (의심도 100%)") or ("\n🛡 " .. claim.tier .. " · 보험금 💰 +" .. claim.amount)) or "\n🛡 무보험 · 보험사에서 가입하면 보험금")
+			.. (not Config.TYCOON and "" or claim and (claim.denied and ("\n🛡 " .. claim.tier .. " · 보험금 거절 (의심도 100%)") or ("\n🛡 " .. claim.tier .. " · 보험금 💰 +" .. claim.amount)) or "\n🛡 무보험 · 보험사에서 가입하면 보험금")
 			.. "\n도감 → 🤕 환자 도감에서 다시 듣기",
 		button = "마을로",
 		onClick = function()
@@ -395,6 +460,7 @@ function PatientMode.onRespawn()
 	hazardId = nil
 	me = nil
 	waitToken = waitToken + 1
+	showVoice(false)
 	Collection.setEnabled(true)
 	task.wait(0.2)
 	CamCtl.exit()

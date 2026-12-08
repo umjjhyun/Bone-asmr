@@ -172,7 +172,7 @@ function RoleSelect.run(gui, onChosen)
 	end
 	setDesc(
 		patientBtn,
-		"마을에 숨은 위험 " .. #Config.Hazards .. "개\n다치면 아무 한의원에서 치료\n보험금으로 돈 벌기 · 다친 방법, 내 뼈소리 수집"
+		"마을에 숨은 위험 " .. #Config.Hazards .. "개\n다치면 아무 한의원에서 치료\n누워서 [어흐~] · 다친 방법, 내 뼈소리 수집"
 	)
 	-- 의사 자리 수는 계속 갱신
 	task.spawn(function()
@@ -181,7 +181,7 @@ function RoleSelect.run(gui, onChosen)
 			docTitle.Text = "의사  " .. n .. "/" .. Config.MAX_DOCTORS
 			setDesc(
 				doctorBtn,
-				"한의원 1곳 담당\n문 OPEN 하면 손님이 한 명씩\n골절 교정 · 진료비로 인테리어"
+				"한의원 1곳 담당\n문 OPEN 하면 손님이 한 명씩\n1층 골절 교정 · 2층 미용침, 부항, 뜸"
 					.. (n >= Config.MAX_DOCTORS and "\n(자리 없음)" or "")
 			)
 			task.wait(0.5)

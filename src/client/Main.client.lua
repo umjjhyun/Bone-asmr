@@ -1,7 +1,7 @@
 -- 클라이언트 시작점: 게임 흐름
 -- 타이틀 → 역할 고르기
 --   의사: 한의원 배정 → 문 표지판 OPEN → 손님이 한 명씩 옴(Customers.lua) → 침대 [E] 진찰
---         → 아픈 곳 찾기 → 교정(의술) → 진료비/경험치 → 계급
+--         → 아픈 곳 찾기 → 교정(의술) → 경험치/계급 (2층 시술실: 미용침/부항/뜸은 바로 시술)
 --         다친 플레이어가 침대에 누우면 그 환자 먼저
 --   환자: PatientMode.lua (마을에서 위험 찾기 → 다침 → 침대 → 치료)
 
@@ -28,7 +28,9 @@ local PatientMode = require(script.Parent:WaitForChild("PatientMode"))
 local InjuryPose = require(script.Parent:WaitForChild("InjuryPose"))
 local Customers = require(script.Parent:WaitForChild("Customers"))
 local Shop = require(script.Parent:WaitForChild("Shop"))
+local Voice = require(script.Parent:WaitForChild("Voice"))
 InjuryPose.start()
+Voice.start()
 
 -- 교정 방식들 (Config.Patients[n].fix 이름 → 모듈)
 local fixFolder = script.Parent:WaitForChild("fix")
@@ -38,7 +40,9 @@ local FixMethods = {
 	swing = require(fixFolder:WaitForChild("Swing")), -- 어깨: 망치 내려치기
 	dial = require(fixFolder:WaitForChild("Dial")), -- 목: 목 돌리기 다이얼
 	beat = require(fixFolder:WaitForChild("Beat")), -- 발목: 리듬 링
-	needle = require(fixFolder:WaitForChild("Needle")), -- 침술실: 미용침
+	needle = require(fixFolder:WaitForChild("Needle")), -- 2층: 미용침
+	cup = require(fixFolder:WaitForChild("Cup")), -- 2층: 부항 (드래그로 우수수 떼기)
+	moxa = require(fixFolder:WaitForChild("Moxa")), -- 2층: 뜸
 }
 
 -- 기본 이동 조작 켜고 끄기
@@ -112,7 +116,7 @@ local function enterClinic()
 	if occupantWaiting() then
 		Hud.setHint("다친 플레이어 대기 중 · 1번 침대 옆에서 [E]")
 	elseif customerWaiting() then
-		Hud.setHint("손님 대기 중 · 침대 옆에서 [E] · 40초 지나면 화나서 감")
+		Hud.setHint("손님 대기 중 · 침대 옆에서 [E] · 40초 지나면 화나서 감\n2층 시술실(미용침 · 부항 · 뜸)은 오른쪽 바깥 계단")
 	elseif open then
 		Hud.setHint("손님 기다리는 중 · 남은 시간은 침대 위에")
 	else
@@ -315,7 +319,9 @@ startFix = function(patient)
 		stats = stats,
 		onFx = onFx,
 		onHurt = function()
-			if data.beauty then
+			if data.fix == "moxa" then
+				Hud.showBubble(nil, "앗 뜨거워요!", "Ow, hot!")
+			elseif data.beauty then
 				Hud.showBubble(nil, "아야, 따가워요!", "Ow, that stings!")
 			else
 				Hud.showBubble(nil, "으아악! 살살 해주세요!", "Ouch! Gently, please!")
@@ -350,6 +356,9 @@ local function payText(res)
 	if type(res) ~= "table" then
 		return ""
 	end
+	if not Config.TYCOON then
+		return "\nXP +" .. (res.xp or 0)
+	end
 	local t = "\n💰 +" .. (res.fee or 0) .. "   XP +" .. (res.xp or 0)
 	if (res.gems or 0) > 0 then
 		t = t .. "   💎 +" .. res.gems .. " (실수 0)"
@@ -364,14 +373,14 @@ local function rankUpFx(res)
 	local r = Config.rankOf(player:GetAttribute("XP") or 0)
 	local rk = Config.Ranks[r]
 	local extra = ""
-	if rk.unlock then
+	if Config.TYCOON and rk.unlock then
 		extra = rk.ready and (" · " .. rk.unlock .. " 배움 (침술실)") or (" · " .. rk.unlock .. " (준비 중)")
 	end
 	task.delay(0.6, function()
 		Sfx.play("chime", 1, 0.8)
 		Hud.flash(0.4, Color3.fromRGB(255, 226, 150))
 		Hud.popText(
-			"🎓 " .. res.rankUp .. " 승급 · 💎 +10" .. extra,
+			"🎓 " .. res.rankUp .. " 승급" .. (Config.TYCOON and " · 💎 +10" or "") .. extra,
 			workspace.CurrentCamera.ViewportSize / 2 + Vector2.new(0, -60),
 			Color3.fromRGB(255, 226, 150),
 			32
@@ -440,9 +449,12 @@ showResult = function(patient)
 	if data.beauty then
 		-- 미용침 손님: 일어나서 문으로 나감 (도감 없음)
 		pcall(function()
-			patient:standFacing(L.standSpot, L.door)
-			local door = L.door
-			patient:walkPath({ Vector3.new(door.X, door.Y, door.Z - 4), door, door + Vector3.new(0, 0, 8) }, 9, function()
+			local back = {}
+			for k = #L.entry, 1, -1 do
+				table.insert(back, L.entry[k])
+			end
+			patient:standFacing(L.standSpot, back[1])
+			patient:walkPath(back, 9, function()
 				patient:destroy()
 			end)
 		end)
@@ -451,9 +463,12 @@ showResult = function(patient)
 		end)
 		rankUpFx(res)
 		Hud.card({
-			kick = "미용침 끝",
+			kick = (Config.Techniques[data.fix] and Config.Techniques[data.fix].name or "시술") .. " 끝",
 			text = "“" .. data.done .. "”",
-			stat = "정확 " .. stats.perfect .. " · 얕음 " .. stats.soft .. " · 따끔 " .. stats.hurt .. payText(res),
+			stat = (data.fix == "needle" and ("정확 " .. stats.perfect .. " · 얕음 " .. stats.soft .. " · 따끔 " .. stats.hurt)
+				or data.fix == "moxa" and ("따끈 " .. stats.perfect .. " · 미지근 " .. stats.soft .. " · 뜨거움 " .. stats.hurt)
+				or ("부항 " .. (data.cups or 6) .. "개"))
+				.. payText(res),
 			button = "진료실로",
 			onClick = function()
 				Hud.fade(1, 0.25)
@@ -538,9 +553,9 @@ task.spawn(function()
 			end
 		end)
 	end
-	-- 마을 가게
+	-- 마을 가게 (타이쿤 모드만)
 	local town = workspace:WaitForChild("Town")
-	for _, kind in ipairs({ "interior", "insurance" }) do
+	for _, kind in ipairs(Config.TYCOON and { "interior", "insurance" } or {}) do
 		local m = town:WaitForChild("Shop_" .. kind)
 		local pr = m:WaitForChild("Counter"):WaitForChild("ShopPrompt")
 		pr.Triggered:Connect(function(who)
@@ -576,7 +591,7 @@ task.spawn(function()
 					local playerWaiting = b == 1 and occupantWaiting()
 					call.Enabled = mine and state == "clinic" and (waiting or playerWaiting)
 					call.ActionText = playerWaiting and "다친 환자 진찰"
-						or (b == Config.ACU_BED and "미용침 시술" or "손님 진찰")
+						or (Config.BedTech[b] and (Config.Techniques[Config.BedTech[b]].name .. " 시술") or "손님 진찰")
 				end
 			end
 		end
@@ -593,8 +608,12 @@ local function updateWallet()
 		local r, rk = Config.rankOf(xp)
 		local nextRk = Config.Ranks[r + 1]
 		local xpText = nextRk and (" · XP " .. xp .. "/" .. nextRk.xp) or " · XP " .. xp
-		Hud.setWallet("🎓 " .. rk.name .. xpText .. "   💰 " .. money .. "   💎 " .. gems)
-	elseif role == "patient" then
+		if Config.TYCOON then
+			Hud.setWallet("🎓 " .. rk.name .. xpText .. "   💰 " .. money .. "   💎 " .. gems)
+		else
+			Hud.setWallet("🎓 " .. rk.name .. xpText)
+		end
+	elseif role == "patient" and Config.TYCOON then
 		local ins = Config.InsuranceById[player:GetAttribute("Ins") or "none"] or Config.Insurance[1]
 		local sus = math.floor(player:GetAttribute("Suspicion") or 0)
 		Hud.setWallet("💰 " .. money .. "   🛡 " .. ins.name .. (sus > 0 and ("   의심도 " .. sus .. "%") or ""))
@@ -640,7 +659,8 @@ task.spawn(function()
 		elseif kind == "CustomerArrived" then
 			local p = Config.patientData(b)
 			Sfx.play("tap", 0.8, 1.3)
-			Hud.popText("🔔 손님 도착 · " .. (p and p.part or ""), mid + Vector2.new(0, -120), Color3.fromRGB(255, 226, 150), 28)
+			local where = Config.BedTech[a] and ("2층 " .. Config.Techniques[Config.BedTech[a]].name) or (p and p.part or "")
+			Hud.popText("🔔 손님 도착 · " .. where, mid + Vector2.new(0, -120), Color3.fromRGB(255, 226, 150), 28)
 			if state == "clinic" then
 				enterClinic()
 			end

@@ -187,7 +187,7 @@ local function treatmentBed(parent, b)
 	model.Name = b == 1 and "TreatmentBed" or ("TreatmentBed" .. b)
 	model.Parent = parent
 	local c, s = L.bedCenter + Config.bedOffset(b), L.bedSize
-	local f = L.floorY
+	local f = c.Y
 	-- 다리 4개
 	for _, sx in ipairs({ -1, 1 }) do
 		for _, sz in ipairs({ -1, 1 }) do
@@ -327,6 +327,90 @@ local function poster(parent, text, sub, x, y, z, ry)
 end
 
 -- 건물/실내를 원점에 만든 뒤 i 번 한의원 자리로 옮긴다
+-- 2층 시술실: 미용침 · 부항 · 뜸 (침대 3·4·5) + 오른쪽 바깥 계단
+local function upstairs(root)
+	local m = Instance.new("Model")
+	m.Name = "Upstairs"
+	m.Parent = root
+	local F2 = Config.FLOOR2
+	local H = 15
+	local WALL2 = Color3.fromRGB(236, 226, 232)
+	block(m, "F2Floor", Vector3.new(52, 0.2, 31), 0, F2 - 0.2, -18.5, Color3.fromRGB(214, 190, 170), Enum.Material.WoodPlanks)
+	block(m, "F2WallB", Vector3.new(52, H, 0.8), 0, F2, -34, WALL2, Enum.Material.Plaster)
+	block(m, "F2WallF", Vector3.new(52, H, 0.8), 0, F2, -3, WALL2, Enum.Material.Plaster)
+	block(m, "F2WallL", Vector3.new(0.8, H, 31), -26, F2, -18.5, WALL2, Enum.Material.Plaster)
+	-- 오른쪽 벽: 문 자리(z -11 ~ -7) 비움
+	block(m, "F2WallR", Vector3.new(0.8, H, 23), 26, F2, -22.5, WALL2, Enum.Material.Plaster)
+	block(m, "F2WallR", Vector3.new(0.8, H, 4), 26, F2, -5, WALL2, Enum.Material.Plaster)
+	block(m, "F2Lintel", Vector3.new(0.8, H - 8, 4), 26, F2 + 8, -9, WALL2, Enum.Material.Plaster)
+	block(m, "F2Roof", Vector3.new(54, 0.8, 33), 0, F2 + H, -18.5, Color3.fromRGB(120, 80, 100))
+	-- 바깥 간판 (정면)
+	local sign = block(m, "F2Sign", Vector3.new(16, 3.2, 0.5), 0, F2 + 8, -2.4, Color3.fromRGB(90, 50, 80))
+	surfaceText(sign, Enum.NormalId.Back, "2층 시술실", Color3.fromRGB(255, 226, 240))
+	-- 문 위 표시
+	local doorSign = block(m, "F2DoorSign", Vector3.new(0.3, 1.4, 4), 26.5, F2 + 8.6, -9, Color3.fromRGB(90, 50, 80))
+	surfaceText(doorSign, Enum.NormalId.Right, "시술실", Color3.fromRGB(255, 226, 240))
+	-- 조명
+	for _, x in ipairs({ -16, 0, 16 }) do
+		local lp = part(m, {
+			Name = "F2Lamp",
+			Size = Vector3.new(2, 0.3, 2),
+			Position = Vector3.new(x, F2 + H - 0.3, -20),
+			Color = Color3.fromRGB(255, 236, 220),
+			Material = Enum.Material.Neon,
+		})
+		local light = Instance.new("PointLight")
+		light.Range = 20
+		light.Brightness = 1.3
+		light.Color = Color3.fromRGB(255, 225, 225)
+		light.Parent = lp
+	end
+	-- 칸막이 + 침대 + 이름판
+	local names = { [3] = "미 용 침", [4] = "부 항", [5] = "뜸" }
+	for b = 3, 5 do
+		local bed = treatmentBed(m, b)
+		bed.Mattress.CallPrompt.ObjectText = Config.Techniques[Config.BedTech[b]].name
+		local c = L.bedCenter + Config.bedOffset(b)
+		local plate = block(m, "StationSign", Vector3.new(7, 1.8, 0.3), c.X, F2 + 8, -33.4, Color3.fromRGB(250, 244, 236))
+		surfaceText(plate, Enum.NormalId.Back, names[b], Color3.fromRGB(120, 50, 90))
+		if b < 5 then
+			block(m, "Partition", Vector3.new(0.4, 8, 13), c.X + 8, F2, -27.5, Color3.fromRGB(240, 236, 226))
+		end
+	end
+	-- 침대 옆 탁자 위 도구
+	local function tool(b, name, size, color, material, dy)
+		local c = L.bedCenter + Config.bedOffset(b)
+		return part(m, {
+			Name = name,
+			Size = size,
+			Position = Vector3.new(c.X - L.bedSize.X / 2 - 2, F2 + 3 + (dy or 0.15), c.Z - 0.5),
+			Color = color,
+			Material = material,
+		})
+	end
+	tool(3, "NeedleTray", Vector3.new(1.6, 0.2, 1), Color3.fromRGB(200, 204, 210), Enum.Material.Metal)
+	local cupT = tool(4, "CupStack", Vector3.new(0.9, 1.1, 0.9), Color3.fromRGB(200, 230, 240), Enum.Material.Glass, 0.6)
+	cupT.Transparency = 0.4
+	tool(5, "MoxaBox", Vector3.new(1.4, 0.5, 1), Color3.fromRGB(150, 110, 70), Enum.Material.Wood, 0.3)
+
+	-- 바깥 계단 (오른쪽 벽 옆, 앞에서 뒤로 올라감)
+	local STEPS = 17
+	local rise = F2 / STEPS
+	for k = 0, STEPS - 1 do
+		block(m, "Stair", Vector3.new(4, rise * (k + 1), 1.4), 35, 0, 8.3 - k * 1.4, Color3.fromRGB(150, 140, 130), Enum.Material.Concrete)
+	end
+	block(m, "Landing", Vector3.new(5.5, F2 - 0.1, 6), 34.6, 0, -16.5, Color3.fromRGB(150, 140, 130), Enum.Material.Concrete)
+	-- 난간
+	block(m, "Rail", Vector3.new(0.3, 0.3, 26), 37.2, F2 / 2 + 2.6, -3.5, WOOD_DARK, Enum.Material.Wood).Orientation =
+		Vector3.new(math.deg(math.atan(F2 / 23.8)), 0, 0)
+	block(m, "Rail", Vector3.new(0.3, 3, 6), 37.2, F2 - 0.1, -16.5, WOOD_DARK, Enum.Material.Wood)
+	-- 계단 아래 안내판
+	block(m, "StairPost", Vector3.new(0.4, 5, 0.4), 38.4, 0, 11, WOOD_DARK, Enum.Material.Wood)
+	local guide = block(m, "StairSign", Vector3.new(5, 1.6, 0.3), 38.4, 4.4, 11.2, Color3.fromRGB(90, 50, 80))
+	surfaceText(guide, Enum.NormalId.Back, "↑ 2층 시술실", Color3.fromRGB(255, 226, 240))
+	return m
+end
+
 local function buildClinic(i)
 	local root = Instance.new("Folder")
 	root.Name = "Clinic" .. i
@@ -482,7 +566,13 @@ local function buildClinic(i)
 	local extras = Instance.new("Folder")
 	extras.Name = "Extras"
 	extras.Parent = root
-	treatmentBed(extras, 2)
+	if Config.TYCOON then
+		treatmentBed(extras, 2)
+	else
+		-- 체험 모드: 침대 2개 + 2층 시술실 기본
+		treatmentBed(interior, 2)
+		upstairs(root)
+	end
 	-- 2층 약국
 	local ph = Instance.new("Model")
 	ph.Name = "Pharmacy"
@@ -517,50 +607,6 @@ local function buildClinic(i)
 	for _, x in ipairs({ -11.4, 11.4 }) do
 		block(led, "LedBar", Vector3.new(0.35, 4.6, 0.3), x, 10.5, 11.9, Color3.fromRGB(255, 120, 200), Enum.Material.Neon)
 	end
-
-	-- 침술실 (업그레이드): 왼쪽 칸에 미용침 전용 침대
-	local acu = Instance.new("Model")
-	acu.Name = "AcuRoom"
-	acu.Parent = extras
-	local bed3 = treatmentBed(acu, Config.ACU_BED)
-	local ac = L.bedCenter + Config.bedOffset(Config.ACU_BED)
-	block(acu, "Partition", Vector3.new(0.4, 8, 20), ac.X + 12, f, ac.Z - 1, Color3.fromRGB(240, 236, 226))
-	-- 입구 위 간판
-	local acuSign = block(acu, "AcuSign", Vector3.new(8, 1.8, 0.4), ac.X, f + 9, ac.Z + 9.5, Color3.fromRGB(70, 40, 60))
-	surfaceText(acuSign, Enum.NormalId.Back, "침 술 실", Color3.fromRGB(255, 220, 240))
-	block(acu, "AcuSignBar", Vector3.new(0.3, 3, 0.3), ac.X - 3.5, f + 10.8, ac.Z + 9.5, WOOD_DARK, Enum.Material.Wood)
-	block(acu, "AcuSignBar", Vector3.new(0.3, 3, 0.3), ac.X + 3.5, f + 10.8, ac.Z + 9.5, WOOD_DARK, Enum.Material.Wood)
-	-- 은은한 분홍 조명
-	local glow = part(acu, {
-		Name = "AcuGlow",
-		Size = Vector3.new(1.2, 0.3, 1.2),
-		Position = Vector3.new(ac.X, f + 12.5, ac.Z),
-		Color = Color3.fromRGB(255, 190, 220),
-		Material = Enum.Material.Neon,
-	})
-	local light = Instance.new("PointLight")
-	light.Color = Color3.fromRGB(255, 190, 220)
-	light.Range = 16
-	light.Brightness = 1.2
-	light.Parent = glow
-	-- 탁자 위 침 통
-	local tray = part(acu, {
-		Name = "NeedleTray",
-		Size = Vector3.new(1.6, 0.2, 1),
-		Position = Vector3.new(ac.X - L.bedSize.X / 2 - 2, f + 3.4, ac.Z - 0.5),
-		Color = Color3.fromRGB(200, 204, 210),
-		Material = Enum.Material.Metal,
-	})
-	for k = -2, 2 do
-		part(acu, {
-			Name = "Needle",
-			Size = Vector3.new(0.05, 0.05, 0.8),
-			Position = tray.Position + Vector3.new(k * 0.25, 0.15, 0),
-			Color = Color3.fromRGB(230, 230, 236),
-			Material = Enum.Material.Metal,
-		})
-	end
-	bed3.Mattress.CallPrompt.ObjectText = "침술실"
 
 	-- 칸막이 (진료 공간)
 	block(interior, "Partition", Vector3.new(0.4, 7, 12), 4, f, -30, Color3.fromRGB(240, 236, 226))
@@ -704,8 +750,10 @@ local function buildTown()
 		pr.Parent = counter
 		counter:SetAttribute("Shop", kind)
 	end
-	shop("interior", Config.Shops.interior, "인테리어 가게", Color3.fromRGB(236, 214, 190))
-	shop("insurance", Config.Shops.insurance, "보험사", Color3.fromRGB(196, 214, 236))
+	if Config.TYCOON then
+		shop("interior", Config.Shops.interior, "인테리어 가게", Color3.fromRGB(236, 214, 190))
+		shop("insurance", Config.Shops.insurance, "보험사", Color3.fromRGB(196, 214, 236))
+	end
 
 	local spawn = Instance.new("SpawnLocation")
 	spawn.Name = "Spawn"

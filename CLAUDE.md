@@ -55,7 +55,18 @@
   - 위험요소 겉모습: Config.HazardAssets(무료 모델 id: 골대/공/바나나/자전거) → 서버 Hazards.lua 가 InsertService:LoadAsset 으로 불러와 크기/방향 맞춤(fit), 움직이는 건 followers 로 따라감. 실패 시 임시 도형 유지
   - 원격: ChooseRole, RequestBed, StartTreat, DoctorBusy, TreatFx, TreatDone, Notify(서버→클라: Injured/OnBed/DoctorStarted/SelfTreat/TreatFx/Healed/PatientWaiting/PatientLeft)
 
-## 한의원 운영 / 경제 (2026-12 사용자 요청)
+## 체험 위주로 전환 (2026-12-08 사용자 요청)
+- 타이쿤(돈/업그레이드/보험/가게)은 일단 뺌: `Config.TYCOON = false`. 코드는 남아 있고 true 로 바꾸면 돌아옴
+  - false 일 때: 💰/💎 안 줌(payFor 가 0), 가게·보험사 건물 안 지음, 지갑은 계급/XP 만, 침대 2개 + 2층 시술실 처음부터 있음, 모든 시술 계급 제한 없음
+- 2층 시술실 (MapBuilder upstairs): 지붕 위 방 + 한의원 오른쪽 바깥 계단. 침대 3 미용침 / 4 부항 / 5 뜸 (Config.BedTech, bedOffset, FLOOR2=17.1). 손님은 Config.upstairsPath(L.entry) 로 계단을 걸어 올라옴
+  - 손님: Config.AcuPatients (번호 101~, Config.patientData, fix = needle/cup/moxa, customersFor). 아픈 곳 찾기 없이 바로 시술, 도감 없음, 끝나면 걸어 나감
+  - 미용침 src/client/fix/Needle.lua: 얼굴 경혈(Config.Acupoints) 꾹 → 깊이 게이지 초록에서 떼기
+  - 부항 src/client/fix/Cup.lua: 손님 엎드림(data.prone). 등 자리 탭해서 붙이기(쪽) → 4.5초 기다림(어흐~) → 드래그로 훑으면 지나가는 컵마다 뽁, 이어서 떼면 음이 올라감(뾰보뵤보보복), 컵은 물리로 우수수 떨어지며 딸그락
+  - 뜸 src/client/fix/Moxa.lua: 배 위 자리(Config.MoxaPoints) 탭해서 올리기 → 라이터 드래그로 불 붙이기(치익, 연기, 탁탁 소리) → 뜸마다 열기 막대, 초록(따끈)에서 탭 / 노랑 미지근 / 끝까지 두면 앗 뜨거
+- 누운 환자 플레이어 「어흐~」 버튼(PatientMode, 키 V): src/client/Voice.lua → Remotes.Voice → 다른 사람 화면엔 머리에서 3D 로 + 머리 위 글자. 서버는 침대에 누운 사람만, 0.7초 간격
+- 소리 추가 `tools/render_extra.js`(node 만으로 합성): voice1~3(성대 펄스+포먼트로 만든 어흐), cupon, cupoff1~3, clink, flick, crackle → Config.Sounds
+
+## 한의원 운영 (TYCOON=true 일 때의 경제 포함, 2026-12)
 - 의사: 배정된 한의원 지붕에 얼굴 프로필(BillboardGui, rbxthumb AvatarHeadShot). 문 옆 표지판 [F] OPEN/CLOSE (clinic 속성 Open)
 - 손님: OPEN 이면 침대마다 1명씩(쌓이지 않음). 서버 Main 의 루프가 Mattress 속성 Customer/Treating 관리, 침대 위 Timer 빌보드에 「다음 손님까지 0m32s」/「⏳ 40s」. 40초(CUSTOMER_WAIT) 안에 진찰 안 하면 화나서 감. 간격 20~35초(LED -30%)
 - 손님 NPC 는 각 클라이언트 src/client/Customers.lua 가 속성 보고 그림(문→침대 옆, 💢 나가기). 진찰하는 의사는 Customers.take 로 넘겨받음

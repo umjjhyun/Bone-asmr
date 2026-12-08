@@ -41,6 +41,8 @@ local startCustomer = remote("RemoteFunction", "StartCustomer")
 local customerDone = remote("RemoteFunction", "CustomerDone")
 local shopRemote = remote("RemoteFunction", "Shop")
 local notify = remote("RemoteEvent", "Notify") -- 서버 → 클라이언트 알림 (종류, ...)
+local voiceRemote = remote("RemoteEvent", "Voice") -- 누운 환자의 「어흐~」 → 모두에게
+local voiceRemote = remote("RemoteEvent", "Voice") -- 누운 환자의 「어흐~」 → 모두에게
 remotes.Parent = ReplicatedStorage
 
 local clinicFolders = MapBuilder.build()
@@ -174,7 +176,9 @@ local function syncAttrs(player)
 	local ls = player:FindFirstChild("leaderstats")
 	if ls then
 		ls["치료"].Value = data.cured
-		ls["돈"].Value = data.money
+		if ls:FindFirstChild("돈") then
+			ls["돈"].Value = data.money
+		end
 		local _, rk = Config.rankOf(data.xp)
 		ls["계급"].Value = rk.name
 	end
@@ -186,6 +190,9 @@ local function reward(player, money, xp, gems)
 	if not data then
 		return nil
 	end
+	if not Config.TYCOON then
+		money, gems = 0, 0
+	end
 	local before = Config.rankOf(data.xp)
 	data.money = data.money + (money or 0)
 	data.xp = data.xp + (xp or 0)
@@ -194,7 +201,9 @@ local function reward(player, money, xp, gems)
 	local up = nil
 	if after > before then
 		up = rk.name
-		data.gems = data.gems + 10
+		if Config.TYCOON then
+			data.gems = data.gems + 10
+		end
 	end
 	syncAttrs(player)
 	return up
@@ -210,9 +219,11 @@ local function onPlayerAdded(player)
 	cured.Name = "치료"
 	cured.Value = data.cured
 	cured.Parent = stats
-	local money = Instance.new("IntValue")
-	money.Name = "돈"
-	money.Parent = stats
+	if Config.TYCOON then
+		local money = Instance.new("IntValue")
+		money.Name = "돈"
+		money.Parent = stats
+	end
 	local rank = Instance.new("StringValue")
 	rank.Name = "계급"
 	rank.Parent = stats
@@ -311,7 +322,9 @@ for i, folder in ipairs(clinicFolders) do
 		beds = {
 			{ mattress = mattress, cust = 0, untilT = 0, nextT = 0, treating = false },
 			{ mattress = nil, cust = 0, untilT = 0, nextT = 0, treating = false },
-			{ mattress = nil, cust = 0, untilT = 0, nextT = 0, treating = false }, -- 3: 침술실
+			{ mattress = nil, cust = 0, untilT = 0, nextT = 0, treating = false }, -- 3: 미용침 (2층)
+			{ mattress = nil, cust = 0, untilT = 0, nextT = 0, treating = false }, -- 4: 부항
+			{ mattress = nil, cust = 0, untilT = 0, nextT = 0, treating = false }, -- 5: 뜸
 		},
 	}
 	folder:SetAttribute("Doctor", "")
@@ -394,15 +407,19 @@ local function applyClinic(c)
 	local data = c.doctor and playerData[c.doctor]
 	local upg = data and data.upg or {}
 	local equip = data and data.equip or {}
-	placeExtra(c, "LED", upg.led == true)
-	placeExtra(c, "TreatmentBed2", upg.bed2 == true)
-	placeExtra(c, "Pharmacy", upg.pharmacy == true)
-	placeExtra(c, "AcuRoom", upg.acu == true)
+	if Config.TYCOON then
+		placeExtra(c, "LED", upg.led == true)
+		placeExtra(c, "TreatmentBed2", upg.bed2 == true)
+		placeExtra(c, "Pharmacy", upg.pharmacy == true)
+	end
 	local bed2 = c.folder.Interior:FindFirstChild("TreatmentBed2")
 	c.beds[2].mattress = bed2 and bed2:FindFirstChild("Mattress") or nil
-	local acuRoom = c.folder.Interior:FindFirstChild("AcuRoom")
-	local bed3 = acuRoom and acuRoom:FindFirstChild("TreatmentBed3")
-	c.beds[3].mattress = bed3 and bed3:FindFirstChild("Mattress") or nil
+	-- 2층 시술실 (체험 모드는 처음부터 있음)
+	local up = c.folder:FindFirstChild("Upstairs")
+	for b = 3, Config.BED_COUNT do
+		local bed = up and up:FindFirstChild("TreatmentBed" .. b)
+		c.beds[b].mattress = bed and bed:FindFirstChild("Mattress") or nil
+	end
 	for _, bed in ipairs(c.beds) do
 		if bed.mattress then
 			bed.mattress:SetAttribute("Clinic", c.index)
@@ -614,7 +631,7 @@ local function finishTreat(c, byDoctor)
 	local claim = nil
 	if data then
 		local tier = Config.InsuranceById[data.ins] or Config.Insurance[1]
-		if tier.payout > 0 then
+		if Config.TYCOON and tier.payout > 0 then
 			local sus = patient:GetAttribute("Suspicion") or 0
 			if sus >= 100 then
 				claim = { tier = tier.name, amount = 0, denied = true }
@@ -858,7 +875,26 @@ onCharacter = function(player, character)
 	end
 end
 
+-- 누운 환자 플레이어의 「어흐~」: 침대에 누워 있을 때만, 너무 자주는 안 됨
+local lastVoice = {}
+voiceRemote.OnServerEvent:Connect(function(player, variant)
+	local onBed = false
+	for _, c in ipairs(clinics) do
+		if c.occupant == player then
+			onBed = true
+		end
+	end
+	local now = os.clock()
+	if not onBed or (lastVoice[player] and now - lastVoice[player] < 0.7) then
+		return
+	end
+	lastVoice[player] = now
+	variant = math.clamp(math.floor(tonumber(variant) or 1), 1, #Config.Sounds.voice)
+	voiceRemote:FireAllClients(player, variant)
+end)
+
 Players.PlayerRemoving:Connect(function(player)
+	lastVoice[player] = nil
 	releaseDoctor(player)
 	leaveBed(player)
 	injuries[player] = nil
@@ -888,14 +924,16 @@ local function setBedAttrs(bed)
 end
 
 local function pickCustomer(c, b)
-	if b == Config.ACU_BED then
-		-- 침술실: 미용침 손님
+	local tech = Config.BedTech[b]
+	if tech then
+		-- 2층 시술실: 그 침대 시술 손님 (방금 온 손님은 피함)
+		local list = Config.customersFor(tech)
 		local last = c.beds[b].lastCust
-		local k = math.random(1, #Config.AcuPatients)
-		if Config.ACU_BASE + k == last and #Config.AcuPatients > 1 then
-			k = k % #Config.AcuPatients + 1
+		local k = math.random(1, #list)
+		if list[k] == last and #list > 1 then
+			k = k % #list + 1
 		end
-		return Config.ACU_BASE + k
+		return list[k]
 	end
 	local data = playerData[c.doctor]
 	local xp = data and data.xp or 0
@@ -937,10 +975,11 @@ task.spawn(function()
 			local dd = c.doctor and playerData[c.doctor]
 			for b, bed in ipairs(c.beds) do
 				-- 침술실은 미용침(인턴부터)을 배워야 손님이 옴
-				local locked = b == Config.ACU_BED and not Config.knowsTech(dd and dd.xp or 0, "needle")
+				local tech = Config.BedTech[b]
+				local locked = tech ~= nil and not Config.knowsTech(dd and dd.xp or 0, tech)
 				if locked and bed.mattress and c.doctor and bed.cust == 0 then
-					local _, rk = Config.techRank("needle")
-					setTimer(bed, "미용침 · " .. rk.name .. "부터", Color3.fromRGB(255, 190, 220))
+					local _, rk = Config.techRank(tech)
+					setTimer(bed, Config.Techniques[tech].name .. " · " .. rk.name .. "부터", Color3.fromRGB(255, 190, 220))
 				elseif not c.doctor or not bed.mattress then
 					if bed.cust ~= 0 then
 						bed.cust = 0

@@ -155,7 +155,17 @@ Config.Sounds = {
 	chime = "rbxassetid://126009119774046",
 	creak = "rbxassetid://72195084473760",
 	ambient = "rbxassetid://99961399508804",
+	-- tools/render_extra.js
+	voice = { "rbxassetid://117668905948827", "rbxassetid://94139960921997", "rbxassetid://87623253339771" }, -- 어흐~
+	cupon = "rbxassetid://124067400680769",
+	cupoff = { "rbxassetid://116212325306364", "rbxassetid://106530022476656", "rbxassetid://125627608531114" },
+	clink = "rbxassetid://129849985846099",
+	flick = "rbxassetid://93318058061270",
+	crackle = "rbxassetid://115120334225474",
 }
+
+-- 타이쿤(돈/업그레이드/보험/가게). false = 체험 위주: 돈 없음, 침대 2개 + 2층 시술실 기본
+Config.TYCOON = false
 
 ----------------------------------------------------------------
 -- 뼈소리 라이브러리 (tools/render_bones.js 로 합성 → assets/bones/*.wav)
@@ -312,12 +322,124 @@ Config.AcuPatients = {
 		points = { "indang", "taeyangL", "taeyangR", "younghyangL", "younghyangR", "hyeopgeoL", "hyeopgeoR" },
 	},
 }
+-- 부항 손님 (엎드려 누움, 등에 컵) / 뜸 손님 (배에 뜸)
+local BACK_JOINT = { part = "UpperTorso", attachment = "WaistRigAttachment", motor = "Waist", axis = "Z" }
+local more = {
+	{
+		fix = "cup",
+		id = "cup_courier",
+		who = "택배 기사",
+		ko = "등이 돌덩이 같아요.",
+		en = "My back feels like a rock.",
+		part = "등 · Back",
+		done = "어흐~ 등이 풀렸어요!",
+		skin = rgb("#d9a47e"),
+		shirt = rgb("#8a5a3a"),
+		pants = rgb("#3a3a40"),
+		hair = rgb("#1c1814"),
+		cups = 6,
+	},
+	{
+		fix = "cup",
+		id = "cup_gym",
+		who = "등 운동 다음 날 헬스인",
+		ko = "어제 등 운동 했다가 몸이 안 움직여요.",
+		en = "Back day yesterday. Can't move.",
+		part = "등 · Back",
+		done = "이제 또 운동하러 갈 수 있겠어요!",
+		skin = rgb("#c88e66"),
+		shirt = rgb("#d23c3c"),
+		pants = rgb("#20242c"),
+		hair = rgb("#2a1e16"),
+		cups = 8,
+	},
+	{
+		fix = "cup",
+		id = "cup_student",
+		who = "시험 끝난 수험생",
+		ko = "책상에만 있었더니 등이 굳었어요.",
+		en = "Too much studying. My back is stiff.",
+		part = "등 · Back",
+		done = "등이 가벼워요. 놀러 가야지!",
+		skin = rgb("#f0c8a4"),
+		shirt = rgb("#4c6ea8"),
+		pants = rgb("#2c3442"),
+		hair = rgb("#141210"),
+		cups = 8,
+	},
+	{
+		fix = "moxa",
+		id = "moxa_grandma",
+		who = "배가 찬 할머니",
+		ko = "배가 늘 차가워.",
+		en = "My belly is always cold.",
+		part = "배 · Belly",
+		done = "아이고, 뜨끈하니 좋다~",
+		skin = rgb("#e4b896"),
+		shirt = rgb("#9a6aa8"),
+		pants = rgb("#4a3a32"),
+		hair = rgb("#d8d4d0"),
+		moxa = { "jungwan", "cheonchuL", "cheonchuR", "gwanwon" },
+	},
+	{
+		fix = "moxa",
+		id = "moxa_office",
+		who = "에어컨 바로 밑자리 회사원",
+		ko = "에어컨 바람 때문에 배가 싸해요.",
+		en = "The AC is right above my desk.",
+		part = "배 · Belly",
+		done = "속이 따뜻해졌어요!",
+		skin = rgb("#eabc98"),
+		shirt = rgb("#e8e8e4"),
+		pants = rgb("#33363c"),
+		hair = rgb("#3a2618"),
+		moxa = { "jungwan", "cheonchuL", "cheonchuR" },
+	},
+	{
+		fix = "moxa",
+		id = "moxa_fisher",
+		who = "얼음낚시 다녀온 아저씨",
+		ko = "얼음낚시 하다가 몸이 꽁꽁 얼었어요.",
+		en = "Ice fishing froze me solid.",
+		part = "배 · Belly",
+		done = "몸이 사르르 녹네요~",
+		skin = rgb("#d6a07c"),
+		shirt = rgb("#3e6a4a"),
+		pants = rgb("#3a3428"),
+		hair = rgb("#262220"),
+		moxa = { "jungwan", "cheonchuL", "cheonchuR", "gwanwon", "sangwan" },
+	},
+}
+for _, p in ipairs(more) do
+	table.insert(Config.AcuPatients, p)
+end
 for k, p in ipairs(Config.AcuPatients) do
 	p.index = Config.ACU_BASE + k
-	p.fix = "needle"
+	p.fix = p.fix or "needle"
 	p.beauty = true
-	p.joint = HEAD_JOINT
+	p.prone = p.fix == "cup"
+	p.joint = p.fix == "needle" and HEAD_JOINT or BACK_JOINT
 	p.bones = {}
+end
+
+-- 뜸 자리 (몸통 앞면 기준 x 좌우, y 위아래)
+Config.MoxaPoints = {
+	sangwan = { name = "상완", x = 0, y = 0.15 },
+	jungwan = { name = "중완", x = 0, y = -0.25 },
+	cheonchuL = { name = "천추", x = -0.48, y = -0.62 },
+	cheonchuR = { name = "천추", x = 0.48, y = -0.62 },
+	gwanwon = { name = "관원", x = 0, y = -1.05 },
+}
+
+-- 시술 침대에 맞는 손님 번호들
+function Config.customersFor(tech)
+	local list = {}
+	for _, p in ipairs(Config.AcuPatients) do
+		if p.fix == tech then
+			table.insert(list, p.index)
+		end
+	end
+	return list
 end
 
 -- 손님 번호 → 데이터 (1~5 골절 손님, 101~ 미용침 손님)
@@ -583,15 +705,38 @@ Config.CUSTOMER_GAP_MIN = 20 -- 다음 손님까지 (초, 랜덤)
 Config.CUSTOMER_GAP_MAX = 35
 Config.CUSTOMER_FIRST = 5 -- 문 연 직후 첫 손님
 
-Config.BED_COUNT = 3 -- 1 기본, 2 침대 추가, 3 침술실
+-- 1·2: 1층 골절 교정 / 3·4·5: 2층 시술실 (미용침 · 부항 · 뜸)
+Config.BED_COUNT = 5
 Config.ACU_BED = 3
+Config.BedTech = { [3] = "needle", [4] = "cup", [5] = "moxa" }
+Config.FLOOR2 = 17.1 -- 2층 바닥 높이 (지붕 위)
 
--- 침대 b 번이 1번 침대에서 얼마나 떨어졌나 (2번은 +z 12, 3번 침술실은 한의원 왼쪽 칸)
+function Config.isUpstairs(b)
+	return Config.BedTech[b] ~= nil
+end
+
+-- 침대 b 번이 1번 침대에서 얼마나 떨어졌나 (2번은 +z 12, 2층은 x 로 나란히)
 function Config.bedOffset(b)
-	if b == Config.ACU_BED then
-		return Vector3.new(-34, 0, 3)
+	if Config.BedTech[b] then
+		local dy = Config.FLOOR2 - Config.Layout.floorY
+		return Vector3.new(-31 + (b - 3) * 16, dy, -2)
 	end
 	return Vector3.new(0, 0, ((b or 1) - 1) * 12)
+end
+
+-- 2층 가는 길 (한의원 기준): 오른쪽 바깥 계단 → 지붕 → 2층 문
+function Config.upstairsPath(clinicIndex)
+	local o = Config.clinicOffset(clinicIndex)
+	local f2 = Config.FLOOR2
+	return {
+		o + Vector3.new(6, 0, 16),
+		o + Vector3.new(35, 0, 13),
+		o + Vector3.new(35, 0, 9),
+		o + Vector3.new(35, f2 - 0.1, -14),
+		o + Vector3.new(30, f2, -14),
+		o + Vector3.new(27, f2, -9),
+		o + Vector3.new(20, f2, -9),
+	}
 end
 
 -- 침대 b 번 배치
@@ -606,18 +751,27 @@ function Config.bedLayout(clinicIndex, b)
 	-- 손님이 서는 곳: 침대 발치(-x) 옆, 침대를 봄
 	L.standSpot = L.bedCenter + Vector3.new(-7.5, 0, 3.2)
 	L.door = Config.clinicOffset(clinicIndex) + Vector3.new(0, L.floorY, 8)
+	-- 손님이 문에서 침대까지 걷는 길 (마지막은 standSpot)
+	if Config.isUpstairs(b) then
+		L.upstairs = true
+		L.entry = Config.upstairsPath(clinicIndex)
+	else
+		L.entry = { Vector3.new(L.door.X, L.door.Y, L.door.Z + 4), Vector3.new(L.door.X, L.door.Y, L.door.Z - 4) }
+	end
 	return L
 end
 
 -- 의술 (교정 미니게임 = 한의학 치료법). 기본 골절 교정이라 실습생부터 전부 가능
 Config.Techniques = {
 	hold = { name = "지압", fee = 60 },
-	dial = { name = "침술", fee = 90 },
-	beat = { name = "부항", fee = 120 },
+	dial = { name = "경추 교정", fee = 90 },
+	beat = { name = "발목 교정", fee = 120 },
 	swing = { name = "추나요법", fee = 160 },
 	reflex = { name = "정골 교정", fee = 200 },
-	-- 미용 시술: 전용 침대 + 계급 필요 (rank = Config.Ranks 번호)
+	-- 2층 시술실 (TYCOON 이면 rank = 필요한 계급 번호)
 	needle = { name = "미용침", fee = 260, rank = 2, beauty = true },
+	cup = { name = "부항", fee = 220, rank = 2, beauty = true },
+	moxa = { name = "뜸", fee = 240, rank = 2, beauty = true },
 }
 
 -- 의사 계급 (경험치 xp 기준). 기본 교정(위 5가지)은 실습생부터 전부 가능
@@ -646,6 +800,9 @@ function Config.knowsTech(xp, tech)
 	if not t then
 		return false
 	end
+	if not Config.TYCOON then
+		return true
+	end
 	return Config.rankOf(xp) >= (t.rank or 1)
 end
 
@@ -666,6 +823,9 @@ function Config.payFor(fix, stats, pharmacy)
 	end
 	local xp = 10 + (stats.perfect or 0) * 2
 	local gems = mistakes == 0 and 1 or 0
+	if not Config.TYCOON then
+		return 0, xp, 0
+	end
 	return fee, xp, gems
 end
 

@@ -202,7 +202,12 @@ function PatientCtl:layOnBed()
 	local c = LL.bedCenter
 	local top = c.Y + LL.bedSize.Y
 	local pos = Vector3.new(c.X + 0.4, top + 0.55, c.Z)
-	self.model:PivotTo(CFrame.lookAt(pos, pos + Vector3.new(0, 1, 0), Vector3.new(1, 0, 0)))
+	if self.data and self.data.prone then
+		-- 엎드림 (등이 위)
+		self.model:PivotTo(CFrame.lookAt(pos, pos - Vector3.new(0, 1, 0), Vector3.new(1, 0, 0)))
+	else
+		self.model:PivotTo(CFrame.lookAt(pos, pos + Vector3.new(0, 1, 0), Vector3.new(1, 0, 0)))
+	end
 	self.humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 end
 

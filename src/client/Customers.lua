@@ -14,8 +14,8 @@ local entries = {} -- ["i:b"] = { ctl, cust, L, taken, lying }
 local function mattressOf(i, b)
 	local folder = workspace:FindFirstChild("Clinic" .. i)
 	local interior = folder and folder:FindFirstChild("Interior")
-	if interior and b == Config.ACU_BED then
-		interior = interior:FindFirstChild("AcuRoom")
+	if folder and Config.isUpstairs(b) then
+		interior = folder:FindFirstChild("Upstairs")
 	end
 	local bed = interior and interior:FindFirstChild(b == 1 and "TreatmentBed" or ("TreatmentBed" .. b))
 	return bed and bed:FindFirstChild("Mattress")
@@ -56,8 +56,13 @@ local function leave(e, how)
 	if how == "angry" then
 		bubble(ctl, "💢 너무 오래 기다렸잖아요!")
 	end
-	local door = e.L.door
-	ctl:walkPath({ Vector3.new(door.X, door.Y, door.Z - 4), door, door + Vector3.new(0, 0, 8) }, 9, function()
+	-- 들어온 길을 거꾸로
+	local back = {}
+	for k = #e.L.entry, 1, -1 do
+		table.insert(back, e.L.entry[k])
+	end
+	table.insert(back, e.L.entry[1] + Vector3.new(0, 0, 8))
+	ctl:walkPath(back, 9, function()
 		ctl:destroy()
 	end)
 end
@@ -69,9 +74,13 @@ local function spawnFor(i, b, cust)
 		return nil
 	end
 	ctl.humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-	local door = L.door
-	ctl:standFacing(door + Vector3.new(0, 0, 4), L.standSpot)
-	ctl:walkPath({ Vector3.new(door.X, door.Y, door.Z - 4), L.standSpot }, 7, function()
+	local path = {}
+	for k = 2, #L.entry do
+		table.insert(path, L.entry[k])
+	end
+	table.insert(path, L.standSpot)
+	ctl:standFacing(L.entry[1], L.entry[2] or L.standSpot)
+	ctl:walkPath(path, L.upstairs and 9 or 7, function()
 		ctl:standFacing(L.standSpot, L.bedCenter)
 	end)
 	return { ctl = ctl, cust = cust, L = L }
