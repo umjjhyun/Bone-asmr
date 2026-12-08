@@ -1,7 +1,7 @@
 -- 2층 시술실: 미용침 — 얼굴 경혈에 침 놓기
 -- 반짝이는 경혈을 꾹 누르면 침이 들어감 → 깊이 게이지 초록 칸에서 떼기
 -- 초록 = 정확 / 덜 들어감 = 얕음(그대로 둠) / 너무 깊음 = 따끔(다시)
--- 침을 다 놓으면 잠깐 그대로 두었다가 하나씩 뽑고 끝 (침은 돌지 않음)
+-- 침을 다 놓으면 15초 그대로 두었다가 하나씩 뽑고 끝 (침은 돌지 않음)
 --
 -- 장면(침 모양/소리)은 Scene 에 모아 둠. 시술하는 사람은 Needle.run (입력 + ctx.relay 로 알림),
 -- 누워 있는 플레이어 환자 화면은 Needle.mirror 가 같은 알림을 받아 똑같이 보여줌
@@ -22,6 +22,7 @@ Needle.title = "침 놓기"
 Needle.hint = "반짝이는 경혈을 꾹 · 초록 칸에서 떼기"
 
 local PINK = Color3.fromRGB(255, 150, 200)
+local STAY = 15 -- 다 놓고 꽂아 두는 시간(초)
 local GOLD = Color3.fromRGB(230, 190, 90)
 local STEEL = Color3.fromRGB(226, 228, 234)
 local PUSH = Color3.fromRGB(90, 160, 255) -- 초록 전까지 들어가는 중
@@ -207,17 +208,28 @@ function Scene:follow(spin)
 	end
 end
 
--- 다 놓음: 잠깐 그대로 → 하나씩 뽑기
+-- 다 놓음: 15초 그대로 → 하나씩 뽑기
 function Scene:finish(onDone)
 	local center = self.head and self.head.Position or self.patient:painPosition()
 	self.hud.popText("침 놓기 끝", screenOf(center) + Vector2.new(0, -120), PINK, 34)
 	task.spawn(function()
-		-- 꽂힌 채로 가만히 두었다가 뽑음 (돌리지 않음)
+		-- 꽂힌 채로 가만히 15초 (돌리지 않음) → 뽑기
 		local t = 0
-		while t < 1.6 do
+		local shown = -1
+		self.hud.setHint("그대로 " .. STAY .. "초")
+		while t < STAY and not self.dead do
 			t = t + task.wait()
 			self:follow(0)
+			local left = math.max(0, math.ceil(STAY - t))
+			if left ~= shown then
+				shown = left
+				self.hud.setStatus("유침 · " .. left .. "초", PINK)
+			end
 		end
+		if self.dead then
+			return
+		end
+		self.hud.setHint(nil)
 		for k, p in ipairs(self.placed) do
 			Sfx.play("tap", 0.35, 2 + k * 0.05)
 			destroyNeedle(p.nd)
@@ -235,6 +247,7 @@ function Scene:finish(onDone)
 end
 
 function Scene:destroy()
+	self.dead = true
 	destroyNeedle(self.active)
 	self.folder:Destroy()
 end
