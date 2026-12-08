@@ -441,9 +441,15 @@ end
 ----------------------------------------------------------------
 -- 2층 체험: 미용침/부항/뜸 침대에 누워 내 몸에 직접 해 보기
 ----------------------------------------------------------------
+local demo = nil -- { i, b, tech, data, method, mirror, token }
+
 local function endDemo()
 	state = "town"
 	me = nil
+	if demo and demo.mirror then
+		pcall(demo.mirror.destroy)
+	end
+	demo = nil
 	-- 체험 중에 덮어쓴 관절 각도 풀기 (다친 상태면 원래대로 꺾임)
 	InjuryPose.clearOverride(player)
 	showVoice(false)
@@ -458,56 +464,48 @@ local function endDemo()
 	end)
 end
 
-local function onDemoBed(i, b)
-	local tech = Config.BedTech[b]
-	local data = tech and Config.demoData(tech, player.DisplayName)
-	local char = player.Character
-	local method = data and deps.fixMethods[tech]
-	if not data or not char or not method then
-		endDemo()
+local function demoCard(kick, text, stat)
+	Sfx.play("chime", 0.6)
+	Hud.card({
+		kick = kick,
+		text = text,
+		stat = stat,
+		button = "닫기",
+		onClick = function()
+			deps.setControls(true)
+			townHud()
+		end,
+	})
+end
+
+-- 혼자 체험: 내 몸에 내가 시술
+local function runSelf()
+	if not demo or demo.running then
 		return
 	end
-	state = "demo"
-	deps.setControls(false)
-	Collection.setEnabled(false)
-	setAnimations(false)
-	showVoice(true)
-	local L = Config.bedLayout(i, b)
-	CamCtl.enter(CFrame.lookAt(L.examCameraPos, L.examCameraFocus), 50)
-	local name = Config.Techniques[tech].name
-	Hud.setChip(name .. " 체험 · " .. i .. "호점 2층", Color3.fromRGB(150, 70, 120))
-	Hud.setHint("누워서 " .. name .. " 받는 중 · 오른쪽 [어흐~]")
-	me = PatientCtl.fromCharacter(char, data)
-	me:setTheta(0)
-	task.wait(1.2)
-	if state ~= "demo" then
-		return
-	end
-	Hud.setHint(method.hint or "탭!")
+	demo.running = true
+	local d = demo
+	local name = Config.Techniques[d.tech].name
+	Hud.setChip(name .. " 체험 · 혼자", Color3.fromRGB(150, 70, 120))
+	Hud.setHint(d.method.hint or "탭!")
 	stats = { perfect = 0, soft = 0, hurt = 0, wrong = 0, collected = {} }
 	local ok, err = pcall(function()
-		method.run({
+		d.method.run({
 			hud = Hud,
 			cam = CamCtl,
 			patient = me,
 			stats = stats,
 			onHurt = function() end,
 			onDone = function()
-				if state ~= "demo" then
+				if demo ~= d then
 					return
 				end
 				endDemo()
-				Sfx.play("chime", 0.6)
-				Hud.card({
-					kick = name .. " 체험 끝",
-					text = "“" .. data.done .. "”",
-					stat = "완벽 " .. stats.perfect .. " · 약함 " .. stats.soft .. " · 실수 " .. stats.hurt,
-					button = "닫기",
-					onClick = function()
-						deps.setControls(true)
-						townHud()
-					end,
-				})
+				demoCard(
+					name .. " 체험 끝",
+					"“" .. d.data.done .. "”",
+					"완벽 " .. stats.perfect .. " · 약함 " .. stats.soft .. " · 실수 " .. stats.hurt
+				)
 			end,
 		})
 	end)
@@ -519,12 +517,117 @@ local function onDemoBed(i, b)
 	end
 end
 
+-- 의사가 시술: 의사 화면에서 오는 알림대로 내 화면에도 침/컵/뜸
+local function onDemoDoctor(doctorName)
+	if not demo or demo.running then
+		return
+	end
+	demo.running = true
+	demo.token = (demo.token or 0) + 1
+	local name = Config.Techniques[demo.tech].name
+	Hud.setChip(name .. " · " .. tostring(doctorName) .. " 선생님", Color3.fromRGB(150, 70, 120))
+	Hud.setHint(tostring(doctorName) .. " 선생님 시술 중 · 오른쪽 [어흐~]")
+	Sfx.play("chime", 0.5)
+	if demo.method.mirror then
+		local ok, m = pcall(demo.method.mirror, { hud = Hud, cam = CamCtl, patient = me })
+		if ok then
+			demo.mirror = m
+		end
+	end
+end
+
+local function onDemoHealed(doctorName)
+	if not demo then
+		return
+	end
+	local d = demo
+	local name = Config.Techniques[d.tech].name
+	task.wait(1)
+	if demo ~= d then
+		return
+	end
+	endDemo()
+	demoCard(name .. " 끝", tostring(doctorName) .. " 선생님 시술", "“" .. d.data.done .. "”")
+end
+
+local function onDemoBed(i, b, doctorName, waitSec)
+	local tech = Config.BedTech[b]
+	local data = tech and Config.demoData(tech, player.DisplayName)
+	local char = player.Character
+	local method = data and deps.fixMethods[tech]
+	if not data or not char or not method then
+		endDemo()
+		return
+	end
+	state = "demo"
+	demo = { i = i, b = b, tech = tech, data = data, method = method }
+	local d = demo
+	deps.setControls(false)
+	Collection.setEnabled(false)
+	setAnimations(false)
+	showVoice(true)
+	local L = Config.bedLayout(i, b)
+	CamCtl.enter(CFrame.lookAt(L.examCameraPos, L.examCameraFocus), 50)
+	local name = Config.Techniques[tech].name
+	Hud.setChip(name .. " 체험 · " .. i .. "호점 2층", Color3.fromRGB(150, 70, 120))
+	me = PatientCtl.fromCharacter(char, data)
+	me:setTheta(0)
+	local head = char:FindFirstChild("Head")
+	Hud.setBubbleAnchor(function()
+		if head and head.Parent then
+			return head.Position + Vector3.new(0, 1.5, 0)
+		end
+		return L.bedCenter + Vector3.new(0, 6, 0)
+	end)
+	if doctorName then
+		-- 의사 기다리기 (시간 지나면 서버가 DemoSelf)
+		task.spawn(function()
+			local left = waitSec or Config.SELF_TREAT_WAIT
+			while left > 0 and demo == d and not d.running do
+				Hud.setHint(doctorName .. " 선생님 대기 중 · " .. left .. "초 뒤 혼자 체험 · [어흐~]")
+				task.wait(1)
+				left = left - 1
+			end
+		end)
+	else
+		Hud.setHint("누워서 " .. name .. " 체험 · 오른쪽 [어흐~]")
+		task.wait(1.2)
+		if demo == d then
+			runSelf()
+		end
+	end
+end
+
+-- 의사 화면 → 서버 → 여기 (시술 장면)
+task.spawn(function()
+	remotes():WaitForChild("DemoFx").OnClientEvent:Connect(function(...)
+		if demo and demo.mirror then
+			pcall(demo.mirror.event, ...)
+		end
+	end)
+end)
+
 function PatientMode.onNotify(kind, a, b, c, d)
 	if not active then
 		return
 	end
 	if kind == "DemoBed" then
-		task.spawn(onDemoBed, a, b)
+		task.spawn(onDemoBed, a, b, c, d)
+		return
+	elseif kind == "DemoSelf" then
+		-- 의사가 안 오거나 시술 중에 나감
+		if demo and demo.mirror then
+			pcall(demo.mirror.destroy)
+			demo.mirror = nil
+			demo.running = false
+		end
+		task.spawn(runSelf)
+		return
+	elseif kind == "DemoDoctor" then
+		onDemoDoctor(a)
+		return
+	elseif kind == "DemoHealed" then
+		task.spawn(onDemoHealed, a)
 		return
 	end
 	if kind == "Injured" then
@@ -551,6 +654,11 @@ function PatientMode.onRespawn()
 	hazardId = nil
 	me = nil
 	waitToken = waitToken + 1
+	if demo and demo.mirror then
+		pcall(demo.mirror.destroy)
+	end
+	demo = nil
+	InjuryPose.clearOverride(player)
 	showVoice(false)
 	Collection.setEnabled(true)
 	task.wait(0.2)

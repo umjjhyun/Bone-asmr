@@ -43,6 +43,9 @@ local shopRemote = remote("RemoteFunction", "Shop")
 local notify = remote("RemoteEvent", "Notify") -- 서버 → 클라이언트 알림 (종류, ...)
 local voiceRemote = remote("RemoteEvent", "Voice") -- 누운 환자의 「어흐~」 → 모두에게
 local demoDone = remote("RemoteEvent", "DemoDone") -- 2층 체험 끝 (환자 플레이어 → 서버)
+local startDemoTreat = remote("RemoteFunction", "StartDemoTreat") -- 의사: 2층에 누운 플레이어 시술 시작
+local demoTreatDone = remote("RemoteFunction", "DemoTreatDone") -- 의사: 시술 끝
+local demoFx = remote("RemoteEvent", "DemoFx") -- 의사 시술 장면 → 누운 플레이어 화면
 remotes.Parent = ReplicatedStorage
 
 local clinicFolders = MapBuilder.build()
@@ -888,7 +891,18 @@ demoLeave = function(player)
 	end
 	demoBeds[player] = nil
 	local bed = d.c.beds[d.b]
+	local doctor = bed.demoTreater
 	bed.player = nil
+	bed.demoTreater = nil
+	bed.demoSelf = false
+	bed.demoToken = (bed.demoToken or 0) + 1
+	if bed.mattress then
+		bed.mattress:SetAttribute("DemoTreating", false)
+		bed.mattress:SetAttribute("DemoSelf", false)
+	end
+	if doctor and doctor.Parent and not d.finished then
+		notify:FireClient(doctor, "PatientLeft", "환자 퇴장")
+	end
 	bed.nextT = workspace:GetServerTimeNow() + Config.CUSTOMER_FIRST + 5
 	if bed.mattress then
 		bed.mattress:SetAttribute("Player", 0)
@@ -926,7 +940,107 @@ local function demoLie(player, c, b)
 	root.Anchored = true
 	hum.PlatformStand = true
 	char:PivotTo(Config.lyingCFrame(L, Config.BedTech[b] == "cup"))
-	notify:FireClient(player, "DemoBed", c.index, b)
+	bed.demoTreater = nil
+	bed.demoSelf = false
+	bed.demoToken = (bed.demoToken or 0) + 1
+	local my = bed.demoToken
+	if c.doctor then
+		-- 의사가 있으면 기다렸다가, 시간 안에 안 오면 혼자 체험
+		bed.mattress:SetAttribute("DemoSelf", false)
+		notify:FireClient(player, "DemoBed", c.index, b, c.doctor.DisplayName, Config.SELF_TREAT_WAIT)
+		notify:FireClient(c.doctor, "DemoWaiting", b, player.DisplayName)
+		task.delay(Config.SELF_TREAT_WAIT, function()
+			if bed.demoToken == my and bed.player == player and not bed.demoTreater then
+				bed.demoSelf = true
+				bed.mattress:SetAttribute("DemoSelf", true)
+				notify:FireClient(player, "DemoSelf")
+			end
+		end)
+	else
+		bed.demoSelf = true
+		bed.mattress:SetAttribute("DemoSelf", true)
+		notify:FireClient(player, "DemoBed", c.index, b, nil, 0)
+	end
+end
+
+startDemoTreat.OnServerInvoke = function(doctor, b)
+	local c = clinicOfDoctor(doctor)
+	local bed = c and type(b) == "number" and c.beds[b]
+	if not bed or not Config.BedTech[b] or not bed.player or bed.demoTreater or bed.demoSelf then
+		return nil
+	end
+	bed.demoTreater = doctor
+	bed.demoStarted = os.clock()
+	bed.mattress:SetAttribute("DemoTreating", true)
+	notify:FireClient(bed.player, "DemoDoctor", doctor.DisplayName)
+	return bed.player.UserId
+end
+
+-- 의사 화면의 시술 장면을 누운 환자에게 그대로 (초당 너무 많이는 안 보냄)
+local demoFxCount = {}
+demoFx.OnServerEvent:Connect(function(doctor, ...)
+	local c = clinicOfDoctor(doctor)
+	if not c then
+		return
+	end
+	local now = math.floor(os.clock())
+	local fc = demoFxCount[doctor]
+	if not fc or fc.t ~= now then
+		fc = { t = now, n = 0 }
+		demoFxCount[doctor] = fc
+	end
+	fc.n = fc.n + 1
+	if fc.n > 40 then
+		return
+	end
+	for b = 3, Config.BED_COUNT do
+		local bed = c.beds[b]
+		if bed.demoTreater == doctor and bed.player then
+			demoFx:FireClient(bed.player, ...)
+		end
+	end
+end)
+
+demoTreatDone.OnServerInvoke = function(doctor, b, stats)
+	local c = clinicOfDoctor(doctor)
+	local bed = c and type(b) == "number" and c.beds[b]
+	if not bed or bed.demoTreater ~= doctor or not bed.player then
+		return nil
+	end
+	if os.clock() - (bed.demoStarted or 0) < 3 then
+		return nil
+	end
+	local patient = bed.player
+	local d = demoBeds[patient]
+	if d then
+		d.finished = true
+	end
+	stats = type(stats) == "table" and stats or {}
+	local st = {
+		perfect = math.clamp(math.floor(tonumber(stats.perfect) or 0), 0, 20),
+		soft = math.clamp(math.floor(tonumber(stats.soft) or 0), 0, 20),
+		hurt = math.clamp(math.floor(tonumber(stats.hurt) or 0), 0, 20),
+		wrong = 0,
+	}
+	local data = playerData[doctor]
+	local fee, xp, gems = Config.payFor(Config.BedTech[b], st, data and data.upg.pharmacy)
+	if data then
+		data.cured = data.cured + 1
+	end
+	local up = reward(doctor, fee, xp, gems)
+	if up then
+		setBoard(c)
+	end
+	notify:FireClient(patient, "DemoHealed", doctor.DisplayName)
+	task.delay(1.5, function()
+		if demoBeds[patient] == d then
+			demoLeave(patient)
+		end
+	end)
+	if data then
+		task.spawn(save, doctor, data)
+	end
+	return { fee = fee, xp = xp, gems = gems, rankUp = up }
 end
 
 for _, c in ipairs(clinics) do
@@ -970,7 +1084,23 @@ end)
 
 Players.PlayerRemoving:Connect(function(player)
 	lastVoice[player] = nil
+	demoFxCount[player] = nil
 	demoLeave(player)
+	-- 의사가 시술 중에 나가면 누운 환자는 혼자 체험으로
+	for _, c in ipairs(clinics) do
+		for b = 3, Config.BED_COUNT do
+			local bed = c.beds[b]
+			if bed.demoTreater == player and bed.player then
+				bed.demoTreater = nil
+				bed.demoSelf = true
+				if bed.mattress then
+					bed.mattress:SetAttribute("DemoTreating", false)
+					bed.mattress:SetAttribute("DemoSelf", true)
+				end
+				notify:FireClient(bed.player, "DemoSelf", true)
+			end
+		end
+	end
 	releaseDoctor(player)
 	leaveBed(player)
 	injuries[player] = nil

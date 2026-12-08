@@ -64,6 +64,8 @@
   - 부항 src/client/fix/Cup.lua: 손님 엎드림(data.prone). 등 자리 탭해서 붙이기(쪽) → 4.5초 기다림(어흐~) → 드래그로 훑으면 지나가는 컵마다 뽁, 이어서 떼면 음이 올라감(뾰보뵤보보복), 컵은 물리로 우수수 떨어지며 딸그락
   - 뜸 src/client/fix/Moxa.lua: 배 위 자리(Config.MoxaPoints) 탭해서 올리기 → 라이터 드래그로 불 붙이기(치익, 연기, 탁탁 소리) → 뜸마다 열기 막대, 초록(따끈)에서 탭 / 노랑 미지근 / 끝까지 두면 앗 뜨거
 - 2층 체험(환자 플레이어): 빈 2층 침대에 [E] 누워 보기(LiePrompt, 손님 없고 아무도 없을 때) → 서버 demoLie 가 눕힘(부항은 엎드림, Config.lyingCFrame(L, prone)) + 그 침대 손님 멈춤(Timer 「체험 중」) → 클라 PatientMode onDemoBed 가 내 캐릭터로 같은 미니게임 실행(Config.demoData) → 끝나면 Remotes.DemoDone 으로 일어남
+  - 의사가 있으면: 환자는 30초 대기(DemoBed doctorName) → 의사 [E] 플레이어 시술(StartDemoTreat) → 의사 화면은 X.run + ctx.relay, 서버 DemoFx 중계 → 환자 화면은 X.mirror(같은 Scene 으로 침/컵/뜸 재현) → DemoTreatDone → 환자 DemoHealed. 안 오거나 의사가 나가면 DemoSelf = 혼자 체험
+  - Needle/Cup/Moxa 는 Scene(모양·소리) / run(입력) / mirror(알림 재생) 구조
 - 누운 환자 플레이어 「어흐~」 버튼(PatientMode, 키 V): src/client/Voice.lua → Remotes.Voice → 다른 사람 화면엔 머리에서 3D 로 + 머리 위 글자. 서버는 침대에 누운 사람만, 0.7초 간격
 - 소리 추가 `tools/render_extra.js`(node 만으로 합성): voice1~3(성대 펄스+포먼트로 만든 어흐), cupon, cupoff1~3, clink, flick, crackle → Config.Sounds
 

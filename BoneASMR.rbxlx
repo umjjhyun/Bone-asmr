@@ -1556,6 +1556,9 @@ local shopRemote = remote("RemoteFunction", "Shop")
 local notify = remote("RemoteEvent", "Notify") -- 서버 → 클라이언트 알림 (종류, ...)
 local voiceRemote = remote("RemoteEvent", "Voice") -- 누운 환자의 「어흐~」 → 모두에게
 local demoDone = remote("RemoteEvent", "DemoDone") -- 2층 체험 끝 (환자 플레이어 → 서버)
+local startDemoTreat = remote("RemoteFunction", "StartDemoTreat") -- 의사: 2층에 누운 플레이어 시술 시작
+local demoTreatDone = remote("RemoteFunction", "DemoTreatDone") -- 의사: 시술 끝
+local demoFx = remote("RemoteEvent", "DemoFx") -- 의사 시술 장면 → 누운 플레이어 화면
 remotes.Parent = ReplicatedStorage
 
 local clinicFolders = MapBuilder.build()
@@ -2401,7 +2404,18 @@ demoLeave = function(player)
 	end
 	demoBeds[player] = nil
 	local bed = d.c.beds[d.b]
+	local doctor = bed.demoTreater
 	bed.player = nil
+	bed.demoTreater = nil
+	bed.demoSelf = false
+	bed.demoToken = (bed.demoToken or 0) + 1
+	if bed.mattress then
+		bed.mattress:SetAttribute("DemoTreating", false)
+		bed.mattress:SetAttribute("DemoSelf", false)
+	end
+	if doctor and doctor.Parent and not d.finished then
+		notify:FireClient(doctor, "PatientLeft", "환자 퇴장")
+	end
 	bed.nextT = workspace:GetServerTimeNow() + Config.CUSTOMER_FIRST + 5
 	if bed.mattress then
 		bed.mattress:SetAttribute("Player", 0)
@@ -2439,7 +2453,107 @@ local function demoLie(player, c, b)
 	root.Anchored = true
 	hum.PlatformStand = true
 	char:PivotTo(Config.lyingCFrame(L, Config.BedTech[b] == "cup"))
-	notify:FireClient(player, "DemoBed", c.index, b)
+	bed.demoTreater = nil
+	bed.demoSelf = false
+	bed.demoToken = (bed.demoToken or 0) + 1
+	local my = bed.demoToken
+	if c.doctor then
+		-- 의사가 있으면 기다렸다가, 시간 안에 안 오면 혼자 체험
+		bed.mattress:SetAttribute("DemoSelf", false)
+		notify:FireClient(player, "DemoBed", c.index, b, c.doctor.DisplayName, Config.SELF_TREAT_WAIT)
+		notify:FireClient(c.doctor, "DemoWaiting", b, player.DisplayName)
+		task.delay(Config.SELF_TREAT_WAIT, function()
+			if bed.demoToken == my and bed.player == player and not bed.demoTreater then
+				bed.demoSelf = true
+				bed.mattress:SetAttribute("DemoSelf", true)
+				notify:FireClient(player, "DemoSelf")
+			end
+		end)
+	else
+		bed.demoSelf = true
+		bed.mattress:SetAttribute("DemoSelf", true)
+		notify:FireClient(player, "DemoBed", c.index, b, nil, 0)
+	end
+end
+
+startDemoTreat.OnServerInvoke = function(doctor, b)
+	local c = clinicOfDoctor(doctor)
+	local bed = c and type(b) == "number" and c.beds[b]
+	if not bed or not Config.BedTech[b] or not bed.player or bed.demoTreater or bed.demoSelf then
+		return nil
+	end
+	bed.demoTreater = doctor
+	bed.demoStarted = os.clock()
+	bed.mattress:SetAttribute("DemoTreating", true)
+	notify:FireClient(bed.player, "DemoDoctor", doctor.DisplayName)
+	return bed.player.UserId
+end
+
+-- 의사 화면의 시술 장면을 누운 환자에게 그대로 (초당 너무 많이는 안 보냄)
+local demoFxCount = {}
+demoFx.OnServerEvent:Connect(function(doctor, ...)
+	local c = clinicOfDoctor(doctor)
+	if not c then
+		return
+	end
+	local now = math.floor(os.clock())
+	local fc = demoFxCount[doctor]
+	if not fc or fc.t ~= now then
+		fc = { t = now, n = 0 }
+		demoFxCount[doctor] = fc
+	end
+	fc.n = fc.n + 1
+	if fc.n > 40 then
+		return
+	end
+	for b = 3, Config.BED_COUNT do
+		local bed = c.beds[b]
+		if bed.demoTreater == doctor and bed.player then
+			demoFx:FireClient(bed.player, ...)
+		end
+	end
+end)
+
+demoTreatDone.OnServerInvoke = function(doctor, b, stats)
+	local c = clinicOfDoctor(doctor)
+	local bed = c and type(b) == "number" and c.beds[b]
+	if not bed or bed.demoTreater ~= doctor or not bed.player then
+		return nil
+	end
+	if os.clock() - (bed.demoStarted or 0) < 3 then
+		return nil
+	end
+	local patient = bed.player
+	local d = demoBeds[patient]
+	if d then
+		d.finished = true
+	end
+	stats = type(stats) == "table" and stats or {}
+	local st = {
+		perfect = math.clamp(math.floor(tonumber(stats.perfect) or 0), 0, 20),
+		soft = math.clamp(math.floor(tonumber(stats.soft) or 0), 0, 20),
+		hurt = math.clamp(math.floor(tonumber(stats.hurt) or 0), 0, 20),
+		wrong = 0,
+	}
+	local data = playerData[doctor]
+	local fee, xp, gems = Config.payFor(Config.BedTech[b], st, data and data.upg.pharmacy)
+	if data then
+		data.cured = data.cured + 1
+	end
+	local up = reward(doctor, fee, xp, gems)
+	if up then
+		setBoard(c)
+	end
+	notify:FireClient(patient, "DemoHealed", doctor.DisplayName)
+	task.delay(1.5, function()
+		if demoBeds[patient] == d then
+			demoLeave(patient)
+		end
+	end)
+	if data then
+		task.spawn(save, doctor, data)
+	end
+	return { fee = fee, xp = xp, gems = gems, rankUp = up }
 end
 
 for _, c in ipairs(clinics) do
@@ -2483,7 +2597,23 @@ end)
 
 Players.PlayerRemoving:Connect(function(player)
 	lastVoice[player] = nil
+	demoFxCount[player] = nil
 	demoLeave(player)
+	-- 의사가 시술 중에 나가면 누운 환자는 혼자 체험으로
+	for _, c in ipairs(clinics) do
+		for b = 3, Config.BED_COUNT do
+			local bed = c.beds[b]
+			if bed.demoTreater == player and bed.player then
+				bed.demoTreater = nil
+				bed.demoSelf = true
+				if bed.mattress then
+					bed.mattress:SetAttribute("DemoTreating", false)
+					bed.mattress:SetAttribute("DemoSelf", true)
+				end
+				notify:FireClient(bed.player, "DemoSelf", true)
+			end
+		end
+	end
 	releaseDoctor(player)
 	leaveBed(player)
 	injuries[player] = nil
@@ -5601,6 +5731,7 @@ local role = nil -- "doctor" | "patient"
 local myClinic = nil -- 의사가 맡은 한의원 번호
 local clinicFolder = nil
 local treatingPlayer = nil -- 지금 진찰 중인 플레이어 환자 정보
+local treatingDemo = nil -- 2층 침대에 누운 플레이어 환자 시술 중 { player, b }
 local examBed = 1 -- 지금 진찰 중인 침대
 local guided = false
 
@@ -5682,7 +5813,24 @@ local function startExam(b)
 	b = b or 1
 	local patient = nil
 	state = "exam"
-	if b == 1 and occupantWaiting() then
+	treatingDemo = nil
+	local mat = Customers.mattressOf(myClinic, b)
+	if Config.isUpstairs(b) and mat and (mat:GetAttribute("Player") or 0) ~= 0 then
+		-- 2층 침대에 누운 플레이어 환자
+		local ok, uid = pcall(function()
+			return remote("StartDemoTreat"):InvokeServer(b)
+		end)
+		local pl = ok and type(uid) == "number" and Players:GetPlayerByUserId(uid)
+		local data = pl and Config.demoData(Config.BedTech[b], pl.DisplayName)
+		if not pl or not pl.Character or not data then
+			state = "clinic"
+			return
+		end
+		data.ko = "잘 부탁드려요!"
+		data.en = "Please go ahead!"
+		treatingDemo = { player = pl, b = b }
+		patient = PatientCtl.fromCharacter(pl.Character, data)
+	elseif b == 1 and occupantWaiting() then
 		-- 다친 플레이어 환자 먼저
 		local ok, res = pcall(function()
 			return remote("StartTreat"):InvokeServer()
@@ -5840,7 +5988,14 @@ startFix = function(patient)
 	CamCtl.moveTo(CFrame.lookAt(focus + Vector3.new(0.4, 6.5, 5), focus), 0.7)
 
 	local onFx = nil
-	if patient.isPlayer then
+	local relay = nil
+	if treatingDemo then
+		-- 누워 있는 플레이어 화면에도 침/컵/뜸이 똑같이 보이게
+		local dfx = remote("DemoFx")
+		relay = function(...)
+			dfx:FireServer(...)
+		end
+	elseif patient.isPlayer then
 		-- 누워 있는 플레이어에게도 같은 소리/효과가 가도록 서버로
 		local fx = remote("TreatFx")
 		onFx = function(q, key, theta)
@@ -5853,6 +6008,7 @@ startFix = function(patient)
 		patient = patient,
 		stats = stats,
 		onFx = onFx,
+		relay = relay,
 		onHurt = function()
 			if data.fix == "moxa" then
 				Hud.showBubble(nil, "앗 뜨거워요!", "Ow, hot!")
@@ -5967,6 +6123,31 @@ showResult = function(patient)
 	Hud.setHint(nil)
 	task.wait(1.2)
 	Hud.hideBubble()
+	if treatingDemo then
+		local b = treatingDemo.b
+		local ok, res = pcall(function()
+			return remote("DemoTreatDone"):InvokeServer(b, {
+				perfect = stats.perfect,
+				soft = stats.soft,
+				hurt = stats.hurt,
+			})
+		end)
+		res = ok and res or nil
+		InjuryPose.clearOverride(treatingDemo.player)
+		treatingDemo = nil
+		CamCtl.exit()
+		rankUpFx(res)
+		Hud.card({
+			kick = "플레이어 " .. (Config.Techniques[data.fix] and Config.Techniques[data.fix].name or "시술") .. " 끝",
+			text = data.who,
+			stat = "완벽 " .. stats.perfect .. " · 약함 " .. stats.soft .. " · 실수 " .. stats.hurt .. payText(res),
+			button = "진료실로",
+			onClick = function()
+				enterClinic()
+			end,
+		})
+		return
+	end
 	if patient.isPlayer then
 		showPlayerResult(patient)
 		return
@@ -6124,6 +6305,10 @@ task.spawn(function()
 					end
 					local waiting = (m:GetAttribute("Customer") or 0) ~= 0 and not m:GetAttribute("Treating")
 					local playerWaiting = b == 1 and occupantWaiting()
+					-- 2층 침대에 누운 플레이어 (혼자 체험으로 넘어가기 전)
+					if Config.isUpstairs(b) and (m:GetAttribute("Player") or 0) ~= 0 then
+						playerWaiting = not m:GetAttribute("DemoTreating") and not m:GetAttribute("DemoSelf")
+					end
 					call.Enabled = mine and state == "clinic" and (waiting or playerWaiting)
 					-- 2층: 환자 플레이어는 빈 침대에 누워 직접 체험
 					local lie = m:FindFirstChild("LiePrompt")
@@ -6135,6 +6320,9 @@ task.spawn(function()
 					end
 					call.ActionText = playerWaiting and "다친 환자 진찰"
 						or (Config.BedTech[b] and (Config.Techniques[Config.BedTech[b]].name .. " 시술") or "손님 진찰")
+					if playerWaiting and Config.BedTech[b] then
+						call.ActionText = "플레이어 " .. Config.Techniques[Config.BedTech[b]].name .. " 시술"
+					end
 				end
 			end
 		end
@@ -6198,6 +6386,13 @@ task.spawn(function()
 				enterClinic()
 			elseif treatingPlayer then
 				Hud.setHint(tostring(a))
+			end
+		elseif kind == "DemoWaiting" then
+			local tech = Config.Techniques[Config.BedTech[a] or ""]
+			Sfx.play("chime", 0.7)
+			Hud.popText("🛏 2층 " .. (tech and tech.name or "") .. " 침대 · " .. tostring(b), mid + Vector2.new(0, -120), Color3.fromRGB(255, 210, 230), 28)
+			if state == "clinic" then
+				Hud.setHint(tostring(b) .. " 님 2층 " .. (tech and tech.name or "") .. " 대기 · " .. Config.SELF_TREAT_WAIT .. "초 안에 침대 옆에서 [E]")
 			end
 		elseif kind == "CustomerArrived" then
 			local p = Config.patientData(b)
@@ -7034,9 +7229,15 @@ end
 ----------------------------------------------------------------
 -- 2층 체험: 미용침/부항/뜸 침대에 누워 내 몸에 직접 해 보기
 ----------------------------------------------------------------
+local demo = nil -- { i, b, tech, data, method, mirror, token }
+
 local function endDemo()
 	state = "town"
 	me = nil
+	if demo and demo.mirror then
+		pcall(demo.mirror.destroy)
+	end
+	demo = nil
 	-- 체험 중에 덮어쓴 관절 각도 풀기 (다친 상태면 원래대로 꺾임)
 	InjuryPose.clearOverride(player)
 	showVoice(false)
@@ -7051,56 +7252,48 @@ local function endDemo()
 	end)
 end
 
-local function onDemoBed(i, b)
-	local tech = Config.BedTech[b]
-	local data = tech and Config.demoData(tech, player.DisplayName)
-	local char = player.Character
-	local method = data and deps.fixMethods[tech]
-	if not data or not char or not method then
-		endDemo()
+local function demoCard(kick, text, stat)
+	Sfx.play("chime", 0.6)
+	Hud.card({
+		kick = kick,
+		text = text,
+		stat = stat,
+		button = "닫기",
+		onClick = function()
+			deps.setControls(true)
+			townHud()
+		end,
+	})
+end
+
+-- 혼자 체험: 내 몸에 내가 시술
+local function runSelf()
+	if not demo or demo.running then
 		return
 	end
-	state = "demo"
-	deps.setControls(false)
-	Collection.setEnabled(false)
-	setAnimations(false)
-	showVoice(true)
-	local L = Config.bedLayout(i, b)
-	CamCtl.enter(CFrame.lookAt(L.examCameraPos, L.examCameraFocus), 50)
-	local name = Config.Techniques[tech].name
-	Hud.setChip(name .. " 체험 · " .. i .. "호점 2층", Color3.fromRGB(150, 70, 120))
-	Hud.setHint("누워서 " .. name .. " 받는 중 · 오른쪽 [어흐~]")
-	me = PatientCtl.fromCharacter(char, data)
-	me:setTheta(0)
-	task.wait(1.2)
-	if state ~= "demo" then
-		return
-	end
-	Hud.setHint(method.hint or "탭!")
+	demo.running = true
+	local d = demo
+	local name = Config.Techniques[d.tech].name
+	Hud.setChip(name .. " 체험 · 혼자", Color3.fromRGB(150, 70, 120))
+	Hud.setHint(d.method.hint or "탭!")
 	stats = { perfect = 0, soft = 0, hurt = 0, wrong = 0, collected = {} }
 	local ok, err = pcall(function()
-		method.run({
+		d.method.run({
 			hud = Hud,
 			cam = CamCtl,
 			patient = me,
 			stats = stats,
 			onHurt = function() end,
 			onDone = function()
-				if state ~= "demo" then
+				if demo ~= d then
 					return
 				end
 				endDemo()
-				Sfx.play("chime", 0.6)
-				Hud.card({
-					kick = name .. " 체험 끝",
-					text = "“" .. data.done .. "”",
-					stat = "완벽 " .. stats.perfect .. " · 약함 " .. stats.soft .. " · 실수 " .. stats.hurt,
-					button = "닫기",
-					onClick = function()
-						deps.setControls(true)
-						townHud()
-					end,
-				})
+				demoCard(
+					name .. " 체험 끝",
+					"“" .. d.data.done .. "”",
+					"완벽 " .. stats.perfect .. " · 약함 " .. stats.soft .. " · 실수 " .. stats.hurt
+				)
 			end,
 		})
 	end)
@@ -7112,12 +7305,117 @@ local function onDemoBed(i, b)
 	end
 end
 
+-- 의사가 시술: 의사 화면에서 오는 알림대로 내 화면에도 침/컵/뜸
+local function onDemoDoctor(doctorName)
+	if not demo or demo.running then
+		return
+	end
+	demo.running = true
+	demo.token = (demo.token or 0) + 1
+	local name = Config.Techniques[demo.tech].name
+	Hud.setChip(name .. " · " .. tostring(doctorName) .. " 선생님", Color3.fromRGB(150, 70, 120))
+	Hud.setHint(tostring(doctorName) .. " 선생님 시술 중 · 오른쪽 [어흐~]")
+	Sfx.play("chime", 0.5)
+	if demo.method.mirror then
+		local ok, m = pcall(demo.method.mirror, { hud = Hud, cam = CamCtl, patient = me })
+		if ok then
+			demo.mirror = m
+		end
+	end
+end
+
+local function onDemoHealed(doctorName)
+	if not demo then
+		return
+	end
+	local d = demo
+	local name = Config.Techniques[d.tech].name
+	task.wait(1)
+	if demo ~= d then
+		return
+	end
+	endDemo()
+	demoCard(name .. " 끝", tostring(doctorName) .. " 선생님 시술", "“" .. d.data.done .. "”")
+end
+
+local function onDemoBed(i, b, doctorName, waitSec)
+	local tech = Config.BedTech[b]
+	local data = tech and Config.demoData(tech, player.DisplayName)
+	local char = player.Character
+	local method = data and deps.fixMethods[tech]
+	if not data or not char or not method then
+		endDemo()
+		return
+	end
+	state = "demo"
+	demo = { i = i, b = b, tech = tech, data = data, method = method }
+	local d = demo
+	deps.setControls(false)
+	Collection.setEnabled(false)
+	setAnimations(false)
+	showVoice(true)
+	local L = Config.bedLayout(i, b)
+	CamCtl.enter(CFrame.lookAt(L.examCameraPos, L.examCameraFocus), 50)
+	local name = Config.Techniques[tech].name
+	Hud.setChip(name .. " 체험 · " .. i .. "호점 2층", Color3.fromRGB(150, 70, 120))
+	me = PatientCtl.fromCharacter(char, data)
+	me:setTheta(0)
+	local head = char:FindFirstChild("Head")
+	Hud.setBubbleAnchor(function()
+		if head and head.Parent then
+			return head.Position + Vector3.new(0, 1.5, 0)
+		end
+		return L.bedCenter + Vector3.new(0, 6, 0)
+	end)
+	if doctorName then
+		-- 의사 기다리기 (시간 지나면 서버가 DemoSelf)
+		task.spawn(function()
+			local left = waitSec or Config.SELF_TREAT_WAIT
+			while left > 0 and demo == d and not d.running do
+				Hud.setHint(doctorName .. " 선생님 대기 중 · " .. left .. "초 뒤 혼자 체험 · [어흐~]")
+				task.wait(1)
+				left = left - 1
+			end
+		end)
+	else
+		Hud.setHint("누워서 " .. name .. " 체험 · 오른쪽 [어흐~]")
+		task.wait(1.2)
+		if demo == d then
+			runSelf()
+		end
+	end
+end
+
+-- 의사 화면 → 서버 → 여기 (시술 장면)
+task.spawn(function()
+	remotes():WaitForChild("DemoFx").OnClientEvent:Connect(function(...)
+		if demo and demo.mirror then
+			pcall(demo.mirror.event, ...)
+		end
+	end)
+end)
+
 function PatientMode.onNotify(kind, a, b, c, d)
 	if not active then
 		return
 	end
 	if kind == "DemoBed" then
-		task.spawn(onDemoBed, a, b)
+		task.spawn(onDemoBed, a, b, c, d)
+		return
+	elseif kind == "DemoSelf" then
+		-- 의사가 안 오거나 시술 중에 나감
+		if demo and demo.mirror then
+			pcall(demo.mirror.destroy)
+			demo.mirror = nil
+			demo.running = false
+		end
+		task.spawn(runSelf)
+		return
+	elseif kind == "DemoDoctor" then
+		onDemoDoctor(a)
+		return
+	elseif kind == "DemoHealed" then
+		task.spawn(onDemoHealed, a)
 		return
 	end
 	if kind == "Injured" then
@@ -7144,6 +7442,11 @@ function PatientMode.onRespawn()
 	hazardId = nil
 	me = nil
 	waitToken = waitToken + 1
+	if demo and demo.mirror then
+		pcall(demo.mirror.destroy)
+	end
+	demo = nil
+	InjuryPose.clearOverride(player)
 	showVoice(false)
 	Collection.setEnabled(true)
 	task.wait(0.2)
@@ -8941,12 +9244,13 @@ return Common
 -- 2) 기다리기: 몇 초 그대로
 -- 3) 떼기: 손가락/마우스로 컵 위를 쭉 드래그 → 지나가는 컵마다 뽁, 이어서 떼면 음이 올라가며 뾰보뵤보보복
 --    떨어진 컵은 바닥으로 우수수 굴러 떨어짐
+--
+-- 장면(컵/소리)은 Scene. Cup.run = 시술하는 사람(입력 + ctx.relay), Cup.mirror = 누워 있는 플레이어 환자 화면
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
 
-local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 local Util = require(script.Parent.Parent:WaitForChild("Util"))
 local Sfx = require(script.Parent.Parent:WaitForChild("Sfx"))
 local Common = require(script.Parent:WaitForChild("Common"))
@@ -9025,41 +9329,181 @@ local function spotsFor(count)
 	return list
 end
 
-function Cup.run(ctx)
-	local fx = Common.new(ctx)
-	local hud, patient, stats = ctx.hud, ctx.patient, ctx.stats
-	local torso = patient.model:FindFirstChild("UpperTorso")
-	local spots = spotsFor(patient.data.cups or 6)
-	local size = torso and torso.Size or Vector3.new(2, 1.6, 1)
-	local CUP = math.min(0.48, size.X * 0.22)
+----------------------------------------------------------------
+-- 장면
+----------------------------------------------------------------
+local Scene = {}
+Scene.__index = Scene
 
-	-- 등을 위에서 내려다봄 (머리 쪽이 화면 위)
+function Scene.new(ctx)
+	local self = setmetatable({}, Scene)
+	self.ctx = ctx
+	self.hud = ctx.hud
+	self.patient = ctx.patient
+	self.torso = ctx.patient.model:FindFirstChild("UpperTorso")
+	self.spots = spotsFor(ctx.patient.data.cups or 6)
+	self.size = self.torso and self.torso.Size or Vector3.new(2, 1.6, 1)
+	self.CUP = math.min(0.48, self.size.X * 0.22)
+	self.folder = Instance.new("Folder")
+	self.folder.Name = "Cups"
+	self.folder.Parent = workspace
+	self.cups = {}
+	return self
+end
+
+function Scene:surface(k)
+	local s = self.spots[k]
+	local torso = self.torso
+	if not torso then
+		return self.patient:painPosition(), Vector3.new(0, 1, 0)
+	end
+	local size = self.size
+	local pos = torso.CFrame:PointToWorldSpace(Vector3.new(s.X * size.X * 0.5, s.Y * size.Y * 0.5, size.Z * 0.5))
+	return pos, -torso.CFrame.LookVector
+end
+
+-- 등을 위에서 내려다봄 (머리 쪽이 화면 위)
+function Scene:camera()
+	local torso = self.torso
 	if torso then
 		local back = -torso.CFrame.LookVector
 		local cam = torso.Position + back * 5.2 - torso.CFrame.UpVector * 0.6
-		ctx.cam.moveTo(CFrame.lookAt(cam, torso.Position, torso.CFrame.UpVector), 0.8)
+		self.ctx.cam.moveTo(CFrame.lookAt(cam, torso.Position, torso.CFrame.UpVector), 0.8)
 	end
+end
 
-	local folder = Instance.new("Folder")
-	folder.Name = "Cups"
-	folder.Parent = workspace
-	fx:track(function()
-		task.delay(4, function()
-			folder:Destroy()
-		end)
-	end)
+function Scene:place(k)
+	if self.cups[k] then
+		return
+	end
+	local CUP = self.CUP
+	local pos, n = self:surface(k)
+	local c = {}
+	c.mark = newPart(self.folder, {
+		Name = "CupMark",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(0.02, CUP * 0.95, CUP * 0.95),
+		Color = MARK,
+		Material = Enum.Material.SmoothPlastic,
+		Transparency = 1,
+	})
+	c.mark.CFrame = alongCFrame(pos + n * 0.012, n)
+	c.dome = newPart(self.folder, {
+		Name = "CupDome",
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.new(CUP * 0.8, CUP * 0.8, CUP * 0.8),
+		Color = self.torso and self.torso.Color or Color3.fromRGB(230, 180, 150),
+		Material = Enum.Material.SmoothPlastic,
+	})
+	c.dome.CFrame = CFrame.new(pos - n * CUP * 0.3)
+	c.glass = newPart(self.folder, {
+		Name = "CupGlass",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(CUP * 1.05, CUP, CUP),
+		Color = GLASS,
+		Material = Enum.Material.Glass,
+		Transparency = 0.45,
+		Reflectance = 0.15,
+	})
+	-- 위에서 떨어지듯 붙음
+	c.glass.CFrame = alongCFrame(pos + n * (CUP * 0.52 + 0.4), n)
+	Util.tween(c.glass, 0.12, { CFrame = alongCFrame(pos + n * CUP * 0.52, n) })
+	Util.tween(c.dome, 0.5, { CFrame = CFrame.new(pos - n * CUP * 0.08) })
+	c.pos, c.n = pos, n
+	self.cups[k] = c
+	Sfx.play("cupon", 0.8, 0.95 + math.random() * 0.12)
+	self.hud.popText("쪽", screenOf(pos) + Vector2.new(0, -40), Color3.fromRGB(255, 226, 236), 26)
+end
 
-	local function surface(k)
-		local s = spots[k]
-		if not torso then
-			return patient:painPosition(), Vector3.new(0, 1, 0)
+-- 기다리는 동안 컵 안쪽이 점점 붉게 (만화풍)
+function Scene:redden(dt)
+	for _, c in pairs(self.cups) do
+		if c.dome and c.dome.Parent then
+			c.dome.Color = c.dome.Color:Lerp(Color3.fromRGB(226, 120, 130), dt * 0.35)
 		end
-		local pos = torso.CFrame:PointToWorldSpace(Vector3.new(s.X * size.X * 0.5, s.Y * size.Y * 0.5, size.Z * 0.5))
-		return pos, -torso.CFrame.LookVector
 	end
+end
+
+function Scene:waitDone()
+	Sfx.play("voice", 0.7, 0.95 + math.random() * 0.1)
+	self.hud.showBubble(nil, "어흐~ 시원하다…", "Ahh, that's nice…")
+	Sfx.play("chime", 0.5, 1.2)
+end
+
+-- 뽁: 컵이 튀어 올라 바닥으로 떨어짐. last = 마지막 컵
+function Scene:pop(k, combo, last)
+	local c = self.cups[k]
+	if not c or c.off then
+		return
+	end
+	c.off = true
+	local pitch = 0.85 + math.min(combo - 1, 8) * 0.07 + (math.random() - 0.5) * 0.06
+	Sfx.play("cupoff", 0.9, pitch)
+	local syl = last and "복!" or SYLL[math.min(combo, #SYLL)]
+	self.hud.popText(syl, screenOf(c.pos) + Vector2.new(0, -46), Color3.new(1, 1, 1), 30 + math.min(combo, 6) * 3)
+	Common.burst(c.pos + c.n * 0.2, Color3.fromRGB(230, 245, 255), 5)
+	self.ctx.cam.shake(0.12 + math.min(combo, 6) * 0.03)
+	-- 살이 내려가고 자국(만화풍 동그라미)이 남았다가 천천히 사라짐
+	c.dome:Destroy()
+	c.mark.Transparency = 0.25
+	Util.tween(c.mark, 3, { Transparency = 1 })
+	-- 컵: 물리로 튀어 나감
+	local g = c.glass
+	g.Anchored = false
+	g.CanCollide = true
+	g.CanTouch = true
+	local side = Vector3.new((math.random() - 0.5) * 2, 0, (math.random() - 0.5) * 2)
+	g.AssemblyLinearVelocity = c.n * (10 + math.random() * 6) + side * 7
+	g.AssemblyAngularVelocity = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 30
+	local hits = 0
+	local model = self.patient.model
+	local folder = self.folder
+	g.Touched:Connect(function(other)
+		if hits < 2 and not other:IsDescendantOf(model) and other.Parent ~= folder then
+			hits = hits + 1
+			Sfx.play("clink", 0.35 / hits, 0.9 + math.random() * 0.3)
+		end
+	end)
+	task.delay(3.5, function()
+		if g.Parent then
+			g:Destroy()
+		end
+	end)
+end
+
+function Scene:finish(allAtOnce)
+	task.delay(0.4, function()
+		if allAtOnce then
+			local at = self.torso and self.torso.Position or self.patient:painPosition()
+			self.hud.popText("한 번에 우수수!", screenOf(at) + Vector2.new(0, -110), Common.GREEN, 34)
+		end
+		Sfx.play("voice", 0.8, 0.95 + math.random() * 0.1)
+	end)
+end
+
+function Scene:destroy()
+	local folder = self.folder
+	-- 떨어지는 컵이 다 굴러갈 때까지 조금 두었다가 치움
+	task.delay(4, function()
+		folder:Destroy()
+	end)
+end
+
+----------------------------------------------------------------
+-- 시술하는 사람 화면
+----------------------------------------------------------------
+function Cup.run(ctx)
+	local fx = Common.new(ctx)
+	local hud, stats = ctx.hud, ctx.stats
+	local scene = Scene.new(ctx)
+	local spots = scene.spots
+	local relay = ctx.relay or function() end
+	fx:track(function()
+		scene:destroy()
+	end)
+	scene:camera()
 
 	local layer = hud.fxLayer()
-	local cups = {} -- k → { glass, dome, mark, on, off }
 	local marks = {}
 	for k = 1, #spots do
 		marks[k] = fx:track(new("Frame", {
@@ -9072,11 +9516,8 @@ function Cup.run(ctx)
 	end
 
 	local phase = "place" -- place | wait | pull | done
-	local placed = 0
-	local popped = 0
-	local combo = 0
-	local lastPop = 0
-	local bestCombo = 0
+	local placed, popped = 0, 0
+	local combo, lastPop, bestCombo = 0, 0, 0
 	local t0 = 0
 	local dragging = false
 
@@ -9091,53 +9532,11 @@ function Cup.run(ctx)
 	end
 	status()
 
-	local function place(k)
-		local pos, n = surface(k)
-		local c = {}
-		c.mark = newPart(folder, {
-			Name = "CupMark",
-			Shape = Enum.PartType.Cylinder,
-			Size = Vector3.new(0.02, CUP * 0.95, CUP * 0.95),
-			Color = MARK,
-			Material = Enum.Material.SmoothPlastic,
-			Transparency = 1,
-		})
-		c.mark.CFrame = alongCFrame(pos + n * 0.012, n)
-		c.dome = newPart(folder, {
-			Name = "CupDome",
-			Shape = Enum.PartType.Ball,
-			Size = Vector3.new(CUP * 0.8, CUP * 0.8, CUP * 0.8),
-			Color = torso and torso.Color or Color3.fromRGB(230, 180, 150),
-			Material = Enum.Material.SmoothPlastic,
-		})
-		c.dome.CFrame = CFrame.new(pos - n * CUP * 0.3)
-		c.glass = newPart(folder, {
-			Name = "CupGlass",
-			Shape = Enum.PartType.Cylinder,
-			Size = Vector3.new(CUP * 1.05, CUP, CUP),
-			Color = GLASS,
-			Material = Enum.Material.Glass,
-			Transparency = 0.45,
-			Reflectance = 0.15,
-		})
-		-- 위에서 떨어지듯 붙음
-		c.glass.CFrame = alongCFrame(pos + n * (CUP * 0.52 + 0.4), n)
-		Util.tween(c.glass, 0.12, { CFrame = alongCFrame(pos + n * CUP * 0.52, n) })
-		Util.tween(c.dome, 0.5, { CFrame = CFrame.new(pos - n * CUP * 0.08) })
-		c.pos, c.n = pos, n
-		cups[k] = c
-		marks[k].Visible = false
-		Sfx.play("cupon", 0.8, 0.95 + math.random() * 0.12)
-		hud.popText("쪽", screenOf(pos) + Vector2.new(0, -40), Color3.fromRGB(255, 226, 236), 26)
-	end
-
-	-- 뽁: 컵이 튀어 올라 바닥으로 떨어짐
 	local function pop(k)
-		local c = cups[k]
+		local c = scene.cups[k]
 		if not c or c.off then
 			return
 		end
-		c.off = true
 		popped = popped + 1
 		local now = os.clock()
 		if now - lastPop < 0.35 then
@@ -9147,50 +9546,19 @@ function Cup.run(ctx)
 		end
 		lastPop = now
 		bestCombo = math.max(bestCombo, combo)
-		local pitch = 0.85 + math.min(combo - 1, 8) * 0.07 + (math.random() - 0.5) * 0.06
-		Sfx.play("cupoff", 0.9, pitch)
-		local syl = SYLL[math.min(combo, #SYLL)]
-		if popped == #spots then
-			syl = "복!"
-		end
-		hud.popText(syl, screenOf(c.pos) + Vector2.new(0, -46), Color3.new(1, 1, 1), 30 + math.min(combo, 6) * 3)
-		Common.burst(c.pos + c.n * 0.2, Color3.fromRGB(230, 245, 255), 5)
-		ctx.cam.shake(0.12 + math.min(combo, 6) * 0.03)
-		-- 살이 내려가고 자국(만화풍 동그라미)이 남았다가 천천히 사라짐
-		c.dome:Destroy()
-		c.mark.Transparency = 0.25
-		Util.tween(c.mark, 3, { Transparency = 1 })
-		-- 컵: 물리로 튀어 나감
-		local g = c.glass
-		g.Anchored = false
-		g.CanCollide = true
-		g.CanTouch = true
-		local side = Vector3.new((math.random() - 0.5) * 2, 0, (math.random() - 0.5) * 2)
-		g.AssemblyLinearVelocity = c.n * (10 + math.random() * 6) + side * 7
-		g.AssemblyAngularVelocity = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 30
-		local hits = 0
-		g.Touched:Connect(function(other)
-			if hits < 2 and not other:IsDescendantOf(patient.model) and other.Parent ~= folder then
-				hits = hits + 1
-				Sfx.play("clink", 0.35 / hits, 0.9 + math.random() * 0.3)
-			end
-		end)
-		task.delay(3.5, function()
-			if g.Parent then
-				g:Destroy()
-			end
-		end)
+		local last = popped == #spots
+		relay("pop", k, combo, last)
+		scene:pop(k, combo, last)
 		status()
-		if popped == #spots then
+		if last then
 			phase = "done"
 			fx.locked = true
-			stats.perfect = stats.perfect + (bestCombo >= #spots and 2 or 0)
-			task.delay(0.4, function()
-				if bestCombo >= #spots then
-					hud.popText("한 번에 우수수!", screenOf(torso and torso.Position or c.pos) + Vector2.new(0, -110), Common.GREEN, 34)
-				end
-				Sfx.play("voice", 0.8, 0.95 + math.random() * 0.1)
-			end)
+			local all = bestCombo >= #spots
+			if all then
+				stats.perfect = stats.perfect + 2
+			end
+			relay("finish", all)
+			scene:finish(all)
 			task.delay(2, function()
 				fx:cleanup()
 				ctx.onDone()
@@ -9202,37 +9570,34 @@ function Cup.run(ctx)
 		phase = "wait"
 		status()
 		hud.setHint("그대로 " .. WAIT .. "초")
+		relay("wait")
 		task.spawn(function()
 			local t = 0
 			while t < WAIT and phase == "wait" do
 				local dt = task.wait()
 				t = t + dt
-				-- 컵 안쪽이 점점 붉게 (만화풍)
-				for _, c in pairs(cups) do
-					if c.dome and c.dome.Parent then
-						c.dome.Color = c.dome.Color:Lerp(Color3.fromRGB(226, 120, 130), dt * 0.35)
-					end
-				end
+				scene:redden(dt)
 				hud.setStatus(string.format("그대로 두기 · %.1f", math.max(0, WAIT - t)), Color3.fromRGB(255, 210, 220))
 			end
 			if phase ~= "wait" then
 				return
 			end
-			Sfx.play("voice", 0.7, 0.95 + math.random() * 0.1)
-			hud.showBubble(nil, "어흐~ 시원하다…", "Ahh, that's nice…")
+			relay("pull")
+			scene:waitDone()
 			phase = "pull"
 			status()
 			hud.setHint("부항 위를 쭉 드래그 · 한 번에 떼기")
-			Sfx.play("chime", 0.5, 1.2)
 		end)
 	end
 
 	local function tryPlace(p)
 		for k = 1, #spots do
-			if not cups[k] then
-				local s = screenOf((surface(k)))
+			if not scene.cups[k] then
+				local s = screenOf((scene:surface(k)))
 				if (p - s).Magnitude <= HIT then
-					place(k)
+					relay("place", k)
+					scene:place(k)
+					marks[k].Visible = false
 					placed = placed + 1
 					stats.perfect = stats.perfect + 1
 					status()
@@ -9249,11 +9614,9 @@ function Cup.run(ctx)
 
 	local function sweep(p)
 		for k = 1, #spots do
-			local c = cups[k]
-			if c and not c.off then
-				if (p - screenOf(c.pos)).Magnitude <= HIT then
-					pop(k)
-				end
+			local c = scene.cups[k]
+			if c and not c.off and (p - screenOf(c.pos)).Magnitude <= HIT then
+				pop(k)
 			end
 		end
 	end
@@ -9303,12 +9666,46 @@ function Cup.run(ctx)
 		local pulse = 34 + math.sin(t0 * 6) * 4
 		for k = 1, #spots do
 			if marks[k].Visible then
-				local s = screenOf((surface(k)))
+				local s = screenOf((scene:surface(k)))
 				marks[k].Position = UDim2.fromOffset(s.X, s.Y)
 				marks[k].Size = UDim2.fromOffset(pulse, pulse)
 			end
 		end
 	end)
+end
+
+----------------------------------------------------------------
+-- 누워 있는 플레이어 환자 화면
+----------------------------------------------------------------
+function Cup.mirror(ctx)
+	local scene = Scene.new(ctx)
+	scene:camera()
+	local waiting = false
+	local m = {}
+	function m.event(kind, a, b, c)
+		if kind == "place" then
+			scene:place(a)
+		elseif kind == "wait" then
+			waiting = true
+			task.spawn(function()
+				while waiting do
+					scene:redden(task.wait())
+				end
+			end)
+		elseif kind == "pull" then
+			waiting = false
+			scene:waitDone()
+		elseif kind == "pop" then
+			scene:pop(a, b or 1, c)
+		elseif kind == "finish" then
+			scene:finish(a)
+		end
+	end
+	function m.destroy()
+		waiting = false
+		scene:destroy()
+	end
+	return m
 end
 
 return Cup
@@ -9652,12 +10049,15 @@ return Hold
 <Item class="ModuleScript" referent="RBX0000001E"><Properties><string name="Name">Moxa</string><ProtectedString name="Source"><![CDATA[-- 2층 시술실: 뜸
 -- 1) 올리기: 배 위 표시된 자리 탭 → 뜸 올림
 -- 2) 불 붙이기: 라이터로 뜸 위를 쭉 드래그 → 치익, 하나씩 타기 시작
--- 3) 떼기: 뜸마다 열기 링이 차오름. 초록(따끈)에서 탭하면 완벽, 노랑은 미지근, 끝까지 두면 앗 뜨거!
+-- 3) 떼기: 뜸마다 열기 막대가 차오름. 초록(따끈)에서 탭하면 완벽, 노랑은 미지근, 끝까지 두면 앗 뜨거!
 --    여러 개가 서로 다른 속도로 타서 번갈아 챙겨야 함
+--
+-- 장면(뜸/연기/소리, 타들어 가는 것)은 Scene. Moxa.run = 시술하는 사람, Moxa.mirror = 누워 있는 플레이어 환자 화면
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
+local RunService = game:GetService("RunService")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 local Util = require(script.Parent.Parent:WaitForChild("Util"))
@@ -9725,40 +10125,215 @@ local function zone(h)
 	return "cold"
 end
 
-function Moxa.run(ctx)
-	local fx = Common.new(ctx)
-	local hud, patient, stats = ctx.hud, ctx.patient, ctx.stats
-	local torso = patient.model:FindFirstChild("UpperTorso")
-	local size = torso and torso.Size or Vector3.new(2, 1.6, 1)
-	local keys = patient.data.moxa or { "jungwan", "cheonchuL", "cheonchuR" }
-	local D = math.min(0.42, size.X * 0.2)
-	local H = D * 1.2
+----------------------------------------------------------------
+-- 장면
+----------------------------------------------------------------
+local Scene = {}
+Scene.__index = Scene
 
-	-- 배를 위에서 내려다봄 (머리 쪽이 화면 위)
+function Scene.new(ctx)
+	local self = setmetatable({}, Scene)
+	self.ctx = ctx
+	self.hud = ctx.hud
+	self.patient = ctx.patient
+	self.torso = ctx.patient.model:FindFirstChild("UpperTorso")
+	self.size = self.torso and self.torso.Size or Vector3.new(2, 1.6, 1)
+	self.keys = ctx.patient.data.moxa or { "jungwan", "cheonchuL", "cheonchuR" }
+	self.D = math.min(0.42, self.size.X * 0.2)
+	self.H = self.D * 1.2
+	self.folder = Instance.new("Folder")
+	self.folder.Name = "Moxa"
+	self.folder.Parent = workspace
+	self.cones = {} -- k → { base, body, ember, h, heat, speed, lit, off }
+	self.crackle = nil
+	self.t = 0
+	return self
+end
+
+function Scene:surface(k)
+	local mp = Config.MoxaPoints[self.keys[k]] or Config.MoxaPoints.jungwan
+	local torso = self.torso
+	if not torso then
+		return self.patient:painPosition(), Vector3.new(0, 1, 0), mp
+	end
+	local size = self.size
+	local pos = torso.CFrame:PointToWorldSpace(Vector3.new(mp.x * size.X * 0.4, mp.y * size.Y * 0.45, -size.Z * 0.5))
+	return pos, torso.CFrame.LookVector, mp
+end
+
+-- 배를 위에서 내려다봄 (머리 쪽이 화면 위)
+function Scene:camera()
+	local torso = self.torso
 	if torso then
 		local front = torso.CFrame.LookVector
-		local focus = torso.CFrame:PointToWorldSpace(Vector3.new(0, -size.Y * 0.25, 0))
-		ctx.cam.moveTo(CFrame.lookAt(focus + front * 5.4 - torso.CFrame.UpVector * 0.6, focus, torso.CFrame.UpVector), 0.8)
+		local focus = torso.CFrame:PointToWorldSpace(Vector3.new(0, -self.size.Y * 0.25, 0))
+		self.ctx.cam.moveTo(CFrame.lookAt(focus + front * 5.4 - torso.CFrame.UpVector * 0.6, focus, torso.CFrame.UpVector), 0.8)
 	end
+end
 
-	local folder = Instance.new("Folder")
-	folder.Name = "Moxa"
-	folder.Parent = workspace
-	fx:track(function()
-		folder:Destroy()
-	end)
+function Scene:fit(k)
+	local c = self.cones[k]
+	local pos, n = self:surface(k)
+	c.base.CFrame = alongCFrame(pos + n * 0.03, n)
+	c.body.Size = Vector3.new(c.h, self.D, self.D)
+	c.body.CFrame = alongCFrame(pos + n * (0.06 + c.h / 2), n)
+	c.ember.CFrame = alongCFrame(pos + n * (0.06 + c.h + 0.015), n)
+end
 
-	local function surface(k)
-		local mp = Config.MoxaPoints[keys[k]] or Config.MoxaPoints.jungwan
-		if not torso then
-			return patient:painPosition(), Vector3.new(0, 1, 0), mp
+function Scene:place(k)
+	if self.cones[k] then
+		return
+	end
+	local D = self.D
+	local c = { h = self.H, heat = 0, speed = 0.1 }
+	c.base = newPart(self.folder, {
+		Name = "MoxaBase",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(0.05, D * 1.3, D * 1.3),
+		Color = Color3.fromRGB(245, 240, 230),
+		Material = Enum.Material.Fabric,
+	})
+	c.body = newPart(self.folder, {
+		Name = "MoxaBody",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(self.H, D, D),
+		Color = BODY,
+		Material = Enum.Material.Fabric,
+	})
+	c.ember = newPart(self.folder, {
+		Name = "MoxaEmber",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(0.04, D * 0.9, D * 0.9),
+		Color = Color3.fromRGB(90, 80, 70),
+		Material = Enum.Material.SmoothPlastic,
+	})
+	self.cones[k] = c
+	self:fit(k)
+	Sfx.play("tap", 0.5, 1.5)
+end
+
+function Scene:light(k, speed)
+	local c = self.cones[k]
+	if not c or c.lit then
+		return
+	end
+	c.lit = true
+	c.speed = speed or c.speed
+	c.ember.Material = Enum.Material.Neon
+	c.ember.Color = Color3.fromRGB(255, 120, 40)
+	local att = Instance.new("Attachment")
+	att.Parent = c.ember
+	local smoke = Instance.new("ParticleEmitter")
+	smoke.Color = ColorSequence.new(Color3.fromRGB(220, 220, 220))
+	smoke.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(1, 1) })
+	smoke.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.12), NumberSequenceKeypoint.new(1, 0.6) })
+	smoke.Lifetime = NumberRange.new(1.2, 2)
+	smoke.Speed = NumberRange.new(0.8, 1.4)
+	smoke.SpreadAngle = Vector2.new(12, 12)
+	smoke.Rate = 6
+	smoke.Acceleration = Vector3.new(0, 0.6, 0)
+	smoke.EmissionDirection = Enum.NormalId.Right
+	smoke.Parent = att
+	local glow = Instance.new("PointLight")
+	glow.Color = Color3.fromRGB(255, 140, 60)
+	glow.Range = 4
+	glow.Brightness = 1.5
+	glow.Parent = c.ember
+	Sfx.play("flick", 0.7, 0.95 + math.random() * 0.1)
+	self.hud.popText("치익", screenOf((self:surface(k))) + Vector2.new(0, -50), Color3.fromRGB(255, 200, 120), 26)
+	if not self.crackle then
+		self.crackle = Sfx.loop("crackle", 0.25)
+	end
+end
+
+-- 매 프레임: 불 붙은 뜸이 타서 짧아짐
+function Scene:update(dt)
+	self.t = self.t + dt
+	local burning = 0
+	for k, c in pairs(self.cones) do
+		if not c.off then
+			if c.lit then
+				burning = burning + 1
+				c.heat = c.heat + dt * c.speed
+				c.h = self.H * (1 - 0.6 * math.min(1, c.heat))
+				c.ember.Color = Color3.fromRGB(255, 110 + math.floor(math.sin(self.t * 9 + k) * 30), 40)
+			end
+			self:fit(k)
 		end
-		local pos = torso.CFrame:PointToWorldSpace(Vector3.new(mp.x * size.X * 0.4, mp.y * size.Y * 0.45, -size.Z * 0.5))
-		return pos, torso.CFrame.LookVector, mp
 	end
+	if self.crackle then
+		self.crackle.Volume = 0.12 + 0.08 * burning
+	end
+end
+
+function Scene:remove(k, q)
+	local c = self.cones[k]
+	if not c or c.off then
+		return
+	end
+	c.off = true
+	local pos, n = self:surface(k)
+	local at = screenOf(pos) + Vector2.new(0, -54)
+	if q == "perfect" then
+		Sfx.play("chime", 0.45, 1.25)
+		self.hud.popText("따끈~", at, Common.GREEN, 32)
+		Common.burst(pos + n * 0.3, Color3.fromRGB(255, 220, 170), 10)
+	elseif q == "soft" then
+		Sfx.play("tap", 0.4, 1.4)
+		self.hud.popText("미지근", at, Common.YELLOW, 26)
+	else
+		Sfx.play("hurt", 0.7, 1.15)
+		self.hud.flash(0.3, Color3.fromRGB(255, 80, 50))
+		self.hud.popText("앗 뜨거!", at, Color3.fromRGB(255, 122, 106), 36)
+		self.ctx.cam.shake(0.5)
+		self.patient:flinch()
+	end
+	-- 집게로 들어 올려 치우는 느낌
+	for _, p in ipairs({ c.base, c.body, c.ember }) do
+		Util.tween(p, 0.35, { CFrame = p.CFrame + n * 1.2, Transparency = 1 })
+	end
+	task.delay(0.4, function()
+		for _, p in ipairs({ c.base, c.body, c.ember }) do
+			p:Destroy()
+		end
+	end)
+end
+
+function Scene:finish()
+	if self.crackle then
+		self.crackle:Destroy()
+		self.crackle = nil
+	end
+	task.delay(0.5, function()
+		Sfx.play("voice", 0.8, 0.95 + math.random() * 0.1)
+		self.hud.showBubble(nil, "어흐~ 뜨끈하다…", "Ahh, so warm…")
+	end)
+end
+
+function Scene:destroy()
+	if self.crackle then
+		self.crackle:Destroy()
+		self.crackle = nil
+	end
+	self.folder:Destroy()
+end
+
+----------------------------------------------------------------
+-- 시술하는 사람 화면
+----------------------------------------------------------------
+function Moxa.run(ctx)
+	local fx = Common.new(ctx)
+	local hud, stats = ctx.hud, ctx.stats
+	local scene = Scene.new(ctx)
+	local keys = scene.keys
+	local relay = ctx.relay or function() end
+	fx:track(function()
+		scene:destroy()
+	end)
+	scene:camera()
 
 	local layer = hud.fxLayer()
-	local items = {} -- k → { ui, ring, bar, fill, label, cone... }
+	local ui = {} -- k → { ring, stroke, bar, fill, label }
 	for k = 1, #keys do
 		local it = {}
 		it.ring = fx:track(new("Frame", {
@@ -9769,7 +10344,7 @@ function Moxa.run(ctx)
 			Parent = layer,
 		}, { Util.round(), Util.stroke(SPOT, 2.5, 0.1) }))
 		it.stroke = it.ring:FindFirstChildOfClass("UIStroke")
-		-- 열기 막대 (뜸 아래)
+		-- 열기 막대 (뜸 아래). 구간 테두리는 채움 위에도 보임
 		it.bar = fx:track(new("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0),
 			Size = UDim2.fromOffset(54, 9),
@@ -9793,10 +10368,17 @@ function Moxa.run(ctx)
 		zoneBox(WARM0, HOT0, Common.YELLOW)
 		zoneBox(HOT0, HOT1, Common.GREEN)
 		zoneBox(HOT1, 1, Common.RED)
+		new("Frame", {
+			Position = UDim2.new(HOT0, 0, 0, 0),
+			Size = UDim2.new(HOT1 - HOT0, 0, 1, 0),
+			BackgroundTransparency = 1,
+			ZIndex = 14,
+			Parent = it.bar,
+		}, { Util.stroke(Common.GREEN, 1.5, 0) })
 		it.fill = new("Frame", {
 			Size = UDim2.new(0, 0, 1, 0),
 			BackgroundColor3 = Color3.new(1, 1, 1),
-			BackgroundTransparency = 0.1,
+			BackgroundTransparency = 0.25,
 			BorderSizePixel = 0,
 			ZIndex = 13,
 			Parent = it.bar,
@@ -9813,22 +10395,14 @@ function Moxa.run(ctx)
 			ZIndex = 13,
 			Parent = layer,
 		}))
-		it.heat = 0
-		it.speed = 0.085 + math.random() * 0.07
-		items[k] = it
+		ui[k] = it
 	end
 
 	local phase = "place" -- place | light | burn | done
 	local placed, lit, done = 0, 0, 0
 	local dragging = false
 	local lastP = nil
-	local crackle = nil
 	local t0 = 0
-	fx:track(function()
-		if crackle then
-			crackle:Destroy()
-		end
-	end)
 
 	local function status()
 		if phase == "place" then
@@ -9841,77 +10415,17 @@ function Moxa.run(ctx)
 	end
 	status()
 
-	local function buildCone(k)
-		local pos, n = surface(k)
-		local it = items[k]
-		it.base = newPart(folder, {
-			Name = "MoxaBase",
-			Shape = Enum.PartType.Cylinder,
-			Size = Vector3.new(0.05, D * 1.3, D * 1.3),
-			Color = Color3.fromRGB(245, 240, 230),
-			Material = Enum.Material.Fabric,
-		})
-		it.base.CFrame = alongCFrame(pos + n * 0.03, n)
-		it.body = newPart(folder, {
-			Name = "MoxaBody",
-			Shape = Enum.PartType.Cylinder,
-			Size = Vector3.new(H, D, D),
-			Color = BODY,
-			Material = Enum.Material.Fabric,
-		})
-		it.ember = newPart(folder, {
-			Name = "MoxaEmber",
-			Shape = Enum.PartType.Cylinder,
-			Size = Vector3.new(0.04, D * 0.9, D * 0.9),
-			Color = Color3.fromRGB(90, 80, 70),
-			Material = Enum.Material.SmoothPlastic,
-		})
-		it.pos, it.n = pos, n
-		it.h = H
-		local function fit()
-			it.body.Size = Vector3.new(it.h, D, D)
-			it.body.CFrame = alongCFrame(pos + n * (0.06 + it.h / 2), n)
-			it.ember.CFrame = alongCFrame(pos + n * (0.06 + it.h + 0.015), n)
-		end
-		it.fit = fit
-		fit()
-		it.ring.Visible = false
-	end
-
 	local function light(k)
-		local it = items[k]
-		if it.lit or not it.body then
+		local c = scene.cones[k]
+		if not c or c.lit then
 			return
 		end
-		it.lit = true
+		local speed = 0.085 + math.random() * 0.07
+		relay("light", k, speed)
+		scene:light(k, speed)
 		lit = lit + 1
-		it.ember.Material = Enum.Material.Neon
-		it.ember.Color = Color3.fromRGB(255, 120, 40)
-		local att = Instance.new("Attachment")
-		att.Parent = it.ember
-		local smoke = Instance.new("ParticleEmitter")
-		smoke.Color = ColorSequence.new(Color3.fromRGB(220, 220, 220))
-		smoke.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(1, 1) })
-		smoke.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.12), NumberSequenceKeypoint.new(1, 0.6) })
-		smoke.Lifetime = NumberRange.new(1.2, 2)
-		smoke.Speed = NumberRange.new(0.8, 1.4)
-		smoke.SpreadAngle = Vector2.new(12, 12)
-		smoke.Rate = 6
-		smoke.Acceleration = Vector3.new(0, 0.6, 0)
-		smoke.EmissionDirection = Enum.NormalId.Right
-		smoke.Parent = att
-		local glow = Instance.new("PointLight")
-		glow.Color = Color3.fromRGB(255, 140, 60)
-		glow.Range = 4
-		glow.Brightness = 1.5
-		glow.Parent = it.ember
-		Sfx.play("flick", 0.7, 0.95 + math.random() * 0.1)
-		hud.popText("치익", screenOf(it.pos) + Vector2.new(0, -50), Color3.fromRGB(255, 200, 120), 26)
-		it.bar.Visible = true
-		it.ring.Visible = true
-		if not crackle then
-			crackle = Sfx.loop("crackle", 0.25)
-		end
+		ui[k].bar.Visible = true
+		ui[k].ring.Visible = true
 		status()
 		if lit == #keys then
 			phase = "burn"
@@ -9920,61 +10434,32 @@ function Moxa.run(ctx)
 	end
 
 	local function remove(k, q)
-		local it = items[k]
-		if it.off then
+		local c = scene.cones[k]
+		if not c or c.off then
 			return
 		end
-		it.off = true
 		done = done + 1
-		it.bar.Visible = false
-		it.ring.Visible = false
-		it.label.Visible = false
-		local at = screenOf(it.pos) + Vector2.new(0, -54)
+		ui[k].bar.Visible = false
+		ui[k].ring.Visible = false
+		ui[k].label.Visible = false
 		if q == "perfect" then
 			stats.perfect = stats.perfect + 1
-			Sfx.play("chime", 0.45, 1.2 + done * 0.06)
-			hud.popText("따끈~", at, Common.GREEN, 32)
-			Common.burst(it.pos + it.n * 0.3, Color3.fromRGB(255, 220, 170), 10)
 		elseif q == "soft" then
 			stats.soft = stats.soft + 1
-			Sfx.play("tap", 0.4, 1.4)
-			hud.popText("미지근", at, Common.YELLOW, 26)
 		else
 			stats.hurt = stats.hurt + 1
-			Sfx.play("hurt", 0.7, 1.15)
-			hud.flash(0.3, Color3.fromRGB(255, 80, 50))
-			hud.popText("앗 뜨거!", at, Color3.fromRGB(255, 122, 106), 36)
-			ctx.cam.shake(0.5)
-			patient:flinch()
 			if ctx.onHurt then
 				ctx.onHurt()
 			end
 		end
-		-- 집게로 들어 올려 치우는 느낌
-		for _, p in ipairs({ it.base, it.body, it.ember }) do
-			if p then
-				Util.tween(p, 0.35, { CFrame = p.CFrame + it.n * 1.2, Transparency = 1 })
-			end
-		end
-		task.delay(0.4, function()
-			for _, p in ipairs({ it.base, it.body, it.ember }) do
-				if p then
-					p:Destroy()
-				end
-			end
-		end)
+		relay("remove", k, q)
+		scene:remove(k, q)
 		status()
 		if done == #keys then
 			phase = "done"
 			fx.locked = true
-			if crackle then
-				crackle:Destroy()
-				crackle = nil
-			end
-			task.delay(0.5, function()
-				Sfx.play("voice", 0.8, 0.95 + math.random() * 0.1)
-				hud.showBubble(nil, "어흐~ 뜨끈하다…", "Ahh, so warm…")
-			end)
+			relay("finish")
+			scene:finish()
 			task.delay(2, function()
 				fx:cleanup()
 				ctx.onDone()
@@ -9985,7 +10470,7 @@ function Moxa.run(ctx)
 	local function nearest(p)
 		local best, bd = nil, HIT
 		for k = 1, #keys do
-			local d = (p - screenOf((surface(k)))).Magnitude
+			local d = (p - screenOf((scene:surface(k)))).Magnitude
 			if d <= bd then
 				best, bd = k, d
 			end
@@ -10019,10 +10504,11 @@ function Moxa.run(ctx)
 		local p = pointerOf(input)
 		local k = nearest(p)
 		if phase == "place" then
-			if k and not items[k].body then
-				buildCone(k)
+			if k and not scene.cones[k] then
+				relay("place", k)
+				scene:place(k)
+				ui[k].ring.Visible = false
 				placed = placed + 1
-				Sfx.play("tap", 0.5, 1.5)
 				status()
 				if placed == #keys then
 					phase = "light"
@@ -10034,8 +10520,8 @@ function Moxa.run(ctx)
 			end
 		else
 			-- 불 붙이는 중에도 먼저 탄 뜸은 뗄 수 있음
-			local it = k and items[k]
-			local z = it and it.lit and not it.off and zone(it.heat) or nil
+			local c = k and scene.cones[k]
+			local z = c and c.lit and not c.off and zone(c.heat) or nil
 			if z and z ~= "cold" then
 				remove(k, z)
 			elseif phase == "light" then
@@ -10043,7 +10529,7 @@ function Moxa.run(ctx)
 				lastP = nil
 				sweep(p)
 			elseif z == "cold" then
-				hud.popText("아직", screenOf(it.pos) + Vector2.new(0, -50), Color3.fromRGB(220, 220, 230), 22)
+				hud.popText("아직", screenOf((scene:surface(k))) + Vector2.new(0, -50), Color3.fromRGB(220, 220, 230), 22)
 			end
 		end
 	end))
@@ -10061,48 +10547,74 @@ function Moxa.run(ctx)
 
 	fx:onRender(function(dt)
 		t0 = t0 + dt
+		scene:update(dt)
 		for k = 1, #keys do
-			local it = items[k]
-			local s = screenOf((surface(k)))
+			local it = ui[k]
+			local c = scene.cones[k]
+			local s = screenOf((scene:surface(k)))
 			it.label.Position = UDim2.fromOffset(s.X, s.Y - 22)
 			it.ring.Position = UDim2.fromOffset(s.X, s.Y)
 			it.bar.Position = UDim2.fromOffset(s.X, s.Y + 24)
-			if not it.body then
+			if not c then
 				local pulse = 36 + math.sin(t0 * 6) * 4
 				it.ring.Size = UDim2.fromOffset(pulse, pulse)
-			elseif it.lit and not it.off then
-				it.heat = it.heat + dt * it.speed
-				-- 타면서 짧아짐
-				it.h = H * (1 - 0.6 * math.min(1, it.heat))
-				it.fit()
-				it.ember.Color = Color3.fromRGB(255, 110 + math.floor(math.sin(t0 * 9 + k) * 30), 40)
-				it.fill.Size = UDim2.new(math.min(1, it.heat), 0, 1, 0)
-				local z = zone(it.heat)
+			elseif c.lit and not c.off then
+				it.fill.Size = UDim2.new(math.min(1, c.heat), 0, 1, 0)
+				local z = zone(c.heat)
 				local col = z == "perfect" and Common.GREEN or z == "soft" and Common.YELLOW or z == "hot" and Common.RED
 					or Color3.fromRGB(230, 230, 230)
 				it.stroke.Color = col
 				it.ring.Size = UDim2.fromOffset(z == "perfect" and 46 or 40, z == "perfect" and 46 or 40)
-				if it.heat >= 1 then
+				if c.heat >= 1 then
 					remove(k, "hot")
 				end
 			end
 		end
-		if crackle then
-			crackle.Volume = 0.12 + 0.08 * (lit - done)
-		end
 	end)
+end
+
+----------------------------------------------------------------
+-- 누워 있는 플레이어 환자 화면
+----------------------------------------------------------------
+function Moxa.mirror(ctx)
+	local scene = Scene.new(ctx)
+	scene:camera()
+	local conn = RunService.RenderStepped:Connect(function(dt)
+		scene:update(dt)
+	end)
+	local m = {}
+	function m.event(kind, a, b)
+		if kind == "place" then
+			scene:place(a)
+		elseif kind == "light" then
+			scene:light(a, b)
+		elseif kind == "remove" then
+			scene:remove(a, b)
+		elseif kind == "finish" then
+			scene:finish()
+		end
+	end
+	function m.destroy()
+		conn:Disconnect()
+		scene:destroy()
+	end
+	return m
 end
 
 return Moxa
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX0000001F"><Properties><string name="Name">Needle</string><ProtectedString name="Source"><![CDATA[-- 침술실: 미용침 — 얼굴 경혈에 침 놓기
+<Item class="ModuleScript" referent="RBX0000001F"><Properties><string name="Name">Needle</string><ProtectedString name="Source"><![CDATA[-- 2층 시술실: 미용침 — 얼굴 경혈에 침 놓기
 -- 반짝이는 경혈을 꾹 누르면 침이 들어감 → 깊이 게이지 초록 칸에서 떼기
 -- 초록 = 정확 / 덜 들어감 = 얕음(그대로 둠) / 너무 깊음 = 따끔(다시)
 -- 침을 다 놓으면 잠깐 두었다가 하나씩 뽑고 끝
+--
+-- 장면(침 모양/소리)은 Scene 에 모아 둠. 시술하는 사람은 Needle.run (입력 + ctx.relay 로 알림),
+-- 누워 있는 플레이어 환자 화면은 Needle.mirror 가 같은 알림을 받아 똑같이 보여줌
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
+local RunService = game:GetService("RunService")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 local Util = require(script.Parent.Parent:WaitForChild("Util"))
@@ -10117,14 +10629,18 @@ Needle.hint = "반짝이는 경혈을 꾹 · 초록 칸에서 떼기"
 local PINK = Color3.fromRGB(255, 150, 200)
 local GOLD = Color3.fromRGB(230, 190, 90)
 local STEEL = Color3.fromRGB(226, 228, 234)
+local PUSH = Color3.fromRGB(90, 160, 255) -- 초록 전까지 들어가는 중
 local GAUGE_H = 130
 local HIT_RADIUS = 46 -- 경혈 누르기 허용 범위(px)
 local SHAFT = 0.9 -- 침 길이(stud)
 local MAX_IN = 0.32 -- 끝까지 들어갔을 때 깊이(stud)
 
+local function grow(depth, dt)
+	return depth + dt * (0.32 + 0.42 * depth)
+end
+
 local function isPress(input)
-	return input.UserInputType == Enum.UserInputType.MouseButton1
-		or input.UserInputType == Enum.UserInputType.Touch
+	return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
 end
 
 local function pointerOf(input)
@@ -10133,6 +10649,11 @@ local function pointerOf(input)
 		return Vector2.new(input.Position.X, input.Position.Y) + inset
 	end
 	return UserInputService:GetMouseLocation()
+end
+
+local function screenOf(world)
+	local p = workspace.CurrentCamera:WorldToViewportPoint(world)
+	return Vector2.new(p.X, p.Y)
 end
 
 -- 경혈의 얼굴 위 위치 (머리 기준). 앞면 = 머리의 -Z
@@ -10144,35 +10665,28 @@ local function pointWorld(head, ap)
 end
 
 local function makeNeedle(folder)
-	local shaft = new("Part", {
-		Name = "NeedleShaft",
-		Anchored = true,
-		CanCollide = false,
-		CanQuery = false,
-		CanTouch = false,
-		CastShadow = false,
-		Size = Vector3.new(0.035, 0.035, SHAFT),
-		Color = STEEL,
-		Material = Enum.Material.Metal,
-		Reflectance = 0.3,
-		Parent = folder,
-	})
-	local handle = new("Part", {
-		Name = "NeedleHandle",
-		Anchored = true,
-		CanCollide = false,
-		CanQuery = false,
-		CanTouch = false,
-		CastShadow = false,
-		Size = Vector3.new(0.09, 0.09, 0.28),
-		Color = GOLD,
-		Material = Enum.Material.Metal,
-		Parent = folder,
-	})
-	return { shaft = shaft, handle = handle }
+	local function piece(name, size, color)
+		return new("Part", {
+			Name = name,
+			Anchored = true,
+			CanCollide = false,
+			CanQuery = false,
+			CanTouch = false,
+			CastShadow = false,
+			Size = size,
+			Color = color,
+			Material = Enum.Material.Metal,
+			Reflectance = name == "NeedleShaft" and 0.3 or 0,
+			Parent = folder,
+		})
+	end
+	return {
+		shaft = piece("NeedleShaft", Vector3.new(0.035, 0.035, SHAFT), STEEL),
+		handle = piece("NeedleHandle", Vector3.new(0.09, 0.09, 0.28), GOLD),
+	}
 end
 
--- 침 위치: tip(피부 위 경혈), n(얼굴 바깥 방향), ins(들어간 깊이, 음수면 아직 위)
+-- 침 위치: tip(피부 위 경혈), n(얼굴 바깥 방향), ins(들어간 깊이)
 local function placeNeedle(nd, tip, n, ins, spin)
 	local base = tip + n * (SHAFT * 0.5 - ins)
 	local rot = CFrame.Angles(0, 0, spin or 0)
@@ -10181,33 +10695,173 @@ local function placeNeedle(nd, tip, n, ins, spin)
 	nd.handle.CFrame = CFrame.lookAt(top, top + n) * rot
 end
 
-function Needle.run(ctx)
-	local fx = Common.new(ctx)
-	local patient = ctx.patient
-	local stats = ctx.stats
-	local hud = ctx.hud
-	local head = patient.model:FindFirstChild("Head")
-	local data = patient.data
-	local keys = data.points or { "indang" }
+local function destroyNeedle(nd)
+	if nd then
+		nd.shaft:Destroy()
+		nd.handle:Destroy()
+	end
+end
 
-	-- 얼굴 정면 위에서 내려다보는 카메라 (머리 위쪽이 화면 위)
+----------------------------------------------------------------
+-- 장면: 침/소리/글자 (시술자 화면, 누운 환자 화면 공통)
+----------------------------------------------------------------
+local Scene = {}
+Scene.__index = Scene
+
+function Scene.new(ctx)
+	local self = setmetatable({}, Scene)
+	self.ctx = ctx
+	self.hud = ctx.hud
+	self.patient = ctx.patient
+	self.head = ctx.patient.model:FindFirstChild("Head")
+	self.keys = ctx.patient.data.points or { "indang" }
+	self.folder = Instance.new("Folder")
+	self.folder.Name = "Needles"
+	self.folder.Parent = workspace
+	self.placed = {}
+	self.active = nil
+	return self
+end
+
+function Scene:ap(k)
+	return Config.Acupoints[self.keys[k]] or Config.Acupoints.indang
+end
+
+function Scene:tipAndNormal(k)
+	local head = self.head
+	if not head then
+		return self.patient:painPosition(), Vector3.new(0, 1, 0)
+	end
+	local tip = pointWorld(head, self:ap(k))
+	-- 바깥 방향: 머리 중심에서 경혈 쪽 + 정면을 섞음 (옆얼굴은 비스듬히)
+	local out = (tip - head.Position).Unit:Lerp(head.CFrame.LookVector, 0.5).Unit
+	return tip, out
+end
+
+function Scene:textAt(k)
+	return screenOf((self:tipAndNormal(k))) + Vector2.new(0, -70)
+end
+
+-- 얼굴 정면 위에서 내려다보는 카메라 (머리 위쪽이 화면 위)
+function Scene:camera()
+	local head = self.head
 	if head then
 		local n = head.CFrame.LookVector
 		local camPos = head.Position + n * 4.6 - head.CFrame.UpVector * 0.4
-		ctx.cam.moveTo(CFrame.lookAt(camPos, head.Position, head.CFrame.UpVector), 0.8)
+		self.ctx.cam.moveTo(CFrame.lookAt(camPos, head.Position, head.CFrame.UpVector), 0.8)
 	end
+end
 
-	local folder = Instance.new("Folder")
-	folder.Name = "Needles"
-	folder.Parent = workspace
-	fx:track(function()
-		folder:Destroy()
+function Scene:start(k)
+	destroyNeedle(self.active)
+	self.active = makeNeedle(self.folder)
+	self.activeK = k
+	self:show(0)
+end
+
+-- 들어가는 중인 침 표시
+function Scene:show(depth)
+	if self.active then
+		local tip, n = self:tipAndNormal(self.activeK)
+		placeNeedle(self.active, tip, n, depth * MAX_IN, 0)
+	end
+end
+
+function Scene:cancel(k)
+	destroyNeedle(self.active)
+	self.active = nil
+	Sfx.play("tap", 0.25, 1.6)
+	self.hud.popText("안 들어감", self:textAt(k), Color3.fromRGB(207, 216, 224), 24)
+end
+
+function Scene:hurt(k)
+	destroyNeedle(self.active)
+	self.active = nil
+	Sfx.play("hurt", 0.7, 1.15)
+	self.ctx.cam.shake(0.5)
+	self.hud.flash(0.3, Color3.fromRGB(255, 60, 50))
+	self.hud.popText("따끔!", self:textAt(k), Color3.fromRGB(255, 122, 106), 38)
+	self.patient:flinch()
+end
+
+-- 침이 꽂힌 채로 남음. q = "perfect" | "soft"
+function Scene:place(k, depth, q)
+	local tip, n = self:tipAndNormal(k)
+	local nd = self.active or makeNeedle(self.folder)
+	self.active = nil
+	local p = { nd = nd, k = k, ins = depth * MAX_IN }
+	table.insert(self.placed, p)
+	placeNeedle(nd, tip, n, p.ins, 0)
+	local ap = self:ap(k)
+	if q == "perfect" then
+		Sfx.play("tap", 0.6, 2.3)
+		Sfx.play("chime", 0.45, 1.3 + #self.placed * 0.06)
+		self.hud.popText("정확! " .. ap.name, self:textAt(k), Common.GREEN, 32)
+		Common.burst(tip + n * 0.1, Color3.fromRGB(255, 220, 240), 12)
+	else
+		Sfx.play("tap", 0.4, 1.8)
+		self.hud.popText("얕음", self:textAt(k), Common.YELLOW, 28)
+	end
+end
+
+-- 꽂힌 침이 얼굴을 따라가게
+function Scene:follow(spin)
+	for _, p in ipairs(self.placed) do
+		local tip, n = self:tipAndNormal(p.k)
+		placeNeedle(p.nd, tip, n, p.ins, spin or 0)
+	end
+end
+
+-- 다 놓음: 잠깐 빙글 → 하나씩 뽑기
+function Scene:finish(onDone)
+	local center = self.head and self.head.Position or self.patient:painPosition()
+	self.hud.popText("침 놓기 끝", screenOf(center) + Vector2.new(0, -120), PINK, 34)
+	task.spawn(function()
+		local spinT = 0
+		while spinT < 1.6 do
+			spinT = spinT + task.wait()
+			self:follow(spinT * 6)
+		end
+		for k, p in ipairs(self.placed) do
+			Sfx.play("tap", 0.35, 2 + k * 0.05)
+			destroyNeedle(p.nd)
+			task.wait(0.12)
+		end
+		self.placed = {}
+		Common.burst(center + Vector3.new(0, 0.3, 0), Color3.fromRGB(255, 220, 240), 30)
+		Sfx.play("chime", 0.8, 1.25)
+		self.hud.flash(0.3, Color3.fromRGB(255, 220, 240))
+		task.wait(1)
+		if onDone then
+			onDone()
+		end
 	end)
+end
+
+function Scene:destroy()
+	destroyNeedle(self.active)
+	self.folder:Destroy()
+end
+
+----------------------------------------------------------------
+-- 시술하는 사람 화면
+----------------------------------------------------------------
+function Needle.run(ctx)
+	local fx = Common.new(ctx)
+	local stats = ctx.stats
+	local hud = ctx.hud
+	local scene = Scene.new(ctx)
+	local keys = scene.keys
+	local relay = ctx.relay or function() end
+	fx:track(function()
+		scene:destroy()
+	end)
+	scene:camera()
 
 	local layer = hud.fxLayer()
 	-- 경혈 점들 (다음 차례는 반짝이는 링)
 	local dots = {}
-	for k, key in ipairs(keys) do
+	for k = 1, #keys do
 		dots[k] = fx:track(new("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Size = UDim2.fromOffset(10, 10),
@@ -10236,7 +10890,7 @@ function Needle.run(ctx)
 		ZIndex = 13,
 		Parent = layer,
 	}))
-	-- 깊이 게이지 (아래로 채워짐, 초록 칸 = 알맞은 깊이)
+	-- 깊이 게이지 (위에서 아래로 채워짐, 초록 칸 = 알맞은 깊이)
 	local gauge = fx:track(Common.panel(layer, {
 		AnchorPoint = Vector2.new(0, 0.5),
 		Size = UDim2.fromOffset(30, GAUGE_H + 12),
@@ -10245,21 +10899,26 @@ function Needle.run(ctx)
 	local track = new("Frame", {
 		Position = UDim2.fromOffset(9, 6),
 		Size = UDim2.fromOffset(12, GAUGE_H),
-		BackgroundColor3 = Color3.fromRGB(230, 224, 214),
+		BackgroundColor3 = Color3.fromRGB(70, 62, 58),
 		ZIndex = 11,
 		Parent = gauge,
 	}, { Util.corner(6) })
-	local band = new("Frame", {
+	-- 초록 칸: 바탕은 옅게, 테두리는 채움 위에도 보이게
+	local bandBg = new("Frame", {
 		BackgroundColor3 = Common.GREEN,
-		BackgroundTransparency = 0.15,
+		BackgroundTransparency = 0.45,
 		BorderSizePixel = 0,
-		Size = UDim2.new(1, 0, 0, 10),
 		ZIndex = 12,
 		Parent = track,
 	})
+	local band = new("Frame", {
+		BackgroundTransparency = 1,
+		ZIndex = 14,
+		Parent = track,
+	}, { Util.stroke(Common.GREEN, 2, 0) })
 	local fill = new("Frame", {
-		BackgroundColor3 = STEEL,
-		BackgroundTransparency = 0.1,
+		BackgroundColor3 = PUSH,
+		BackgroundTransparency = 0.05,
 		BorderSizePixel = 0,
 		Size = UDim2.new(1, 0, 0, 0),
 		ZIndex = 13,
@@ -10267,16 +10926,10 @@ function Needle.run(ctx)
 	}, { Util.corner(6) })
 
 	local cur = 1 -- 지금 놓을 경혈
-	local placed = {} -- 꽂힌 침들 { nd, tip, n, ins }
 	local pushing = false
 	local depth = 0
 	local tickT = 0
-	local active = nil -- 지금 들어가는 침
 	local t0 = 0
-
-	local function apOf(k)
-		return Config.Acupoints[keys[k]] or Config.Acupoints.indang
-	end
 
 	local function status()
 		hud.setStatus(
@@ -10286,28 +10939,6 @@ function Needle.run(ctx)
 	end
 	status()
 
-	local function screenOf(world)
-		local p = workspace.CurrentCamera:WorldToViewportPoint(world)
-		return Vector2.new(p.X, p.Y)
-	end
-
-	local function tipAndNormal(k)
-		if not head then
-			return patient:painPosition(), Vector3.new(0, 1, 0)
-		end
-		local ap = apOf(k)
-		local tip = pointWorld(head, ap)
-		-- 바깥 방향: 머리 중심에서 경혈 쪽 + 정면을 섞음 (옆얼굴은 비스듬히)
-		local out = (tip - head.Position).Unit:Lerp(head.CFrame.LookVector, 0.5).Unit
-		return tip, out
-	end
-
-	local function textAt(k)
-		local tip = tipAndNormal(k)
-		return screenOf(tip) + Vector2.new(0, -70)
-	end
-
-	-- 다 놓았으면: 잠깐 두었다가(빙글) 하나씩 뽑기
 	local function finish()
 		fx.locked = true
 		for _, g in ipairs(fx.guis) do
@@ -10316,86 +10947,43 @@ function Needle.run(ctx)
 			end
 		end
 		hud.setHint(nil)
-		local center = head and head.Position or patient:painPosition()
-		hud.popText("침 놓기 끝", screenOf(center) + Vector2.new(0, -120), PINK, 34)
-		task.spawn(function()
-			local spinT = 0
-			while spinT < 1.6 do
-				local dt = task.wait()
-				spinT = spinT + dt
-				for _, p in ipairs(placed) do
-					placeNeedle(p.nd, p.tip, p.n, p.ins, spinT * 6)
-				end
-			end
-			for k, p in ipairs(placed) do
-				Sfx.play("tap", 0.35, 2 + k * 0.05)
-				p.nd.shaft:Destroy()
-				p.nd.handle:Destroy()
-				task.wait(0.12)
-			end
-			Common.burst(center + Vector3.new(0, 0.3, 0), Color3.fromRGB(255, 220, 240), 30)
-			Sfx.play("chime", 0.8, 1.25)
-			hud.flash(0.3, Color3.fromRGB(255, 220, 240))
-			task.wait(1)
+		relay("finish")
+		scene:finish(function()
 			fx:cleanup()
 			ctx.onDone()
 		end)
 	end
 
-	local function removeActive()
-		if active then
-			active.shaft:Destroy()
-			active.handle:Destroy()
-			active = nil
-		end
-	end
-
 	local function judge()
 		pushing = false
-		local ap = apOf(cur)
+		local ap = scene:ap(cur)
 		local lo, hi = ap.depth[1], ap.depth[2]
-		local tip, n = tipAndNormal(cur)
-		local at = textAt(cur)
 		local d = depth
 		depth = 0
 		if d < lo * 0.5 then
-			removeActive()
-			Sfx.play("tap", 0.25, 1.6)
-			hud.popText("안 들어감", at, Color3.fromRGB(207, 216, 224), 24)
+			relay("cancel", cur)
+			scene:cancel(cur)
 			return
 		end
 		if d > hi then
 			-- 너무 깊음: 따끔, 침 빼고 다시
-			removeActive()
 			stats.hurt = stats.hurt + 1
-			Sfx.play("hurt", 0.7, 1.15)
-			ctx.cam.shake(0.5)
-			hud.flash(0.3, Color3.fromRGB(255, 60, 50))
-			hud.popText("따끔!", at, Color3.fromRGB(255, 122, 106), 38)
-			patient:flinch()
+			relay("hurt", cur)
+			scene:hurt(cur)
 			if ctx.onHurt then
 				ctx.onHurt()
-			end
-			if ctx.onFx then
-				pcall(ctx.onFx, "hurt", nil, 0)
 			end
 			status()
 			return
 		end
-		local ins = d * MAX_IN
-		table.insert(placed, { nd = active, tip = tip, n = n, ins = ins })
-		active = nil
-		if d >= lo then
+		local q = d >= lo and "perfect" or "soft"
+		if q == "perfect" then
 			stats.perfect = stats.perfect + 1
-			Sfx.play("tap", 0.6, 2.3)
-			Sfx.play("chime", 0.45, 1.3 + cur * 0.06)
-			hud.popText("정확! " .. ap.name, at, Common.GREEN, 32)
-			Common.burst(tip + n * 0.1, Color3.fromRGB(255, 220, 240), 12)
 		else
 			stats.soft = stats.soft + 1
-			Sfx.play("tap", 0.4, 1.8)
-			hud.popText("얕음", at, Common.YELLOW, 28)
 		end
+		relay("place", cur, d, q)
+		scene:place(cur, d, q)
 		dots[cur].Visible = false
 		cur = cur + 1
 		status()
@@ -10409,7 +10997,7 @@ function Needle.run(ctx)
 		if processed or fx.locked or pushing or not isPress(input) or cur > #keys then
 			return
 		end
-		local tip = tipAndNormal(cur)
+		local tip = scene:tipAndNormal(cur)
 		local dist = (pointerOf(input) - screenOf(tip)).Magnitude
 		if dist > HIT_RADIUS then
 			hud.popText("경혈 아님", pointerOf(input) + Vector2.new(0, -30), Color3.fromRGB(220, 220, 230), 20)
@@ -10419,8 +11007,8 @@ function Needle.run(ctx)
 		pushing = true
 		depth = 0
 		tickT = 0
-		removeActive()
-		active = makeNeedle(folder)
+		relay("start", cur)
+		scene:start(cur)
 	end))
 	fx:track(UserInputService.InputEnded:Connect(function(input)
 		if pushing and isPress(input) then
@@ -10433,32 +11021,29 @@ function Needle.run(ctx)
 		if cur > #keys then
 			return
 		end
-		-- 꽂힌 침은 얼굴을 따라감 (손님이 숨 쉬어도)
-		for _, p in ipairs(placed) do
-			placeNeedle(p.nd, p.tip, p.n, p.ins, 0)
-		end
+		scene:follow(0)
 		for k = 1, #keys do
 			if dots[k].Visible then
-				local s = screenOf((tipAndNormal(k)))
+				local s = screenOf((scene:tipAndNormal(k)))
 				dots[k].Position = UDim2.fromOffset(s.X, s.Y)
 			end
 		end
-		local ap = apOf(cur)
-		local tip, n = tipAndNormal(cur)
-		local s = screenOf(tip)
-		local pulse = 1 + math.sin(t0 * 6) * 0.15
-		local size = 40 * pulse
+		local ap = scene:ap(cur)
+		local s = screenOf((scene:tipAndNormal(cur)))
+		local size = 40 * (1 + math.sin(t0 * 6) * 0.15)
 		ring.Position = UDim2.fromOffset(s.X, s.Y)
 		ring.Size = UDim2.fromOffset(size, size)
 		nameLabel.Position = UDim2.fromOffset(s.X, s.Y - 26)
 		nameLabel.Text = ap.name
 		gauge.Position = UDim2.fromOffset(s.X + 60, s.Y)
 		local lo, hi = ap.depth[1], ap.depth[2]
-		band.Position = UDim2.new(0, 0, lo, 0)
-		band.Size = UDim2.new(1, 0, hi - lo, 0)
+		bandBg.Position = UDim2.new(0, 0, lo, 0)
+		bandBg.Size = UDim2.new(1, 0, hi - lo, 0)
+		band.Position = bandBg.Position
+		band.Size = bandBg.Size
 
 		if pushing then
-			depth = depth + dt * (0.32 + 0.42 * depth)
+			depth = grow(depth, dt)
 			-- 사각사각: 깊을수록 빨라짐
 			tickT = tickT - dt
 			if tickT <= 0 then
@@ -10472,7 +11057,7 @@ function Needle.run(ctx)
 			end
 		end
 		fill.Size = UDim2.new(1, 0, depth, 0)
-		local col = STEEL
+		local col = PUSH
 		if depth > hi then
 			col = Common.RED
 		elseif depth >= lo then
@@ -10480,12 +11065,53 @@ function Needle.run(ctx)
 		end
 		fill.BackgroundColor3 = col
 		ringStroke.Color = pushing and col or PINK
-		if active then
-			-- 처음엔 피부 위에서 내려오다가 깊이만큼 들어감
-			local ins = pushing and (depth * MAX_IN) or 0
-			placeNeedle(active, tip, n, ins, 0)
+		if pushing then
+			scene:show(depth)
 		end
 	end)
+end
+
+----------------------------------------------------------------
+-- 누워 있는 플레이어 환자 화면: 시술자의 알림대로 똑같이
+----------------------------------------------------------------
+function Needle.mirror(ctx)
+	local scene = Scene.new(ctx)
+	scene:camera()
+	local depth, pushing, finished = 0, false, false
+	local conn = RunService.RenderStepped:Connect(function(dt)
+		if finished then
+			return
+		end
+		scene:follow(0)
+		if pushing then
+			depth = math.min(1, grow(depth, dt))
+			scene:show(depth)
+		end
+	end)
+	local m = {}
+	function m.event(kind, k, d, q)
+		if kind == "start" then
+			pushing, depth = true, 0
+			scene:start(k)
+		elseif kind == "cancel" then
+			pushing = false
+			scene:cancel(k)
+		elseif kind == "hurt" then
+			pushing = false
+			scene:hurt(k)
+		elseif kind == "place" then
+			pushing = false
+			scene:place(k, d or 0.4, q)
+		elseif kind == "finish" then
+			finished = true
+			scene:finish()
+		end
+	end
+	function m.destroy()
+		conn:Disconnect()
+		scene:destroy()
+	end
+	return m
 end
 
 return Needle

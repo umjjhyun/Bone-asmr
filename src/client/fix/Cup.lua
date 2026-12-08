@@ -3,12 +3,13 @@
 -- 2) 기다리기: 몇 초 그대로
 -- 3) 떼기: 손가락/마우스로 컵 위를 쭉 드래그 → 지나가는 컵마다 뽁, 이어서 떼면 음이 올라가며 뾰보뵤보보복
 --    떨어진 컵은 바닥으로 우수수 굴러 떨어짐
+--
+-- 장면(컵/소리)은 Scene. Cup.run = 시술하는 사람(입력 + ctx.relay), Cup.mirror = 누워 있는 플레이어 환자 화면
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
 
-local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 local Util = require(script.Parent.Parent:WaitForChild("Util"))
 local Sfx = require(script.Parent.Parent:WaitForChild("Sfx"))
 local Common = require(script.Parent:WaitForChild("Common"))
@@ -87,41 +88,181 @@ local function spotsFor(count)
 	return list
 end
 
-function Cup.run(ctx)
-	local fx = Common.new(ctx)
-	local hud, patient, stats = ctx.hud, ctx.patient, ctx.stats
-	local torso = patient.model:FindFirstChild("UpperTorso")
-	local spots = spotsFor(patient.data.cups or 6)
-	local size = torso and torso.Size or Vector3.new(2, 1.6, 1)
-	local CUP = math.min(0.48, size.X * 0.22)
+----------------------------------------------------------------
+-- 장면
+----------------------------------------------------------------
+local Scene = {}
+Scene.__index = Scene
 
-	-- 등을 위에서 내려다봄 (머리 쪽이 화면 위)
+function Scene.new(ctx)
+	local self = setmetatable({}, Scene)
+	self.ctx = ctx
+	self.hud = ctx.hud
+	self.patient = ctx.patient
+	self.torso = ctx.patient.model:FindFirstChild("UpperTorso")
+	self.spots = spotsFor(ctx.patient.data.cups or 6)
+	self.size = self.torso and self.torso.Size or Vector3.new(2, 1.6, 1)
+	self.CUP = math.min(0.48, self.size.X * 0.22)
+	self.folder = Instance.new("Folder")
+	self.folder.Name = "Cups"
+	self.folder.Parent = workspace
+	self.cups = {}
+	return self
+end
+
+function Scene:surface(k)
+	local s = self.spots[k]
+	local torso = self.torso
+	if not torso then
+		return self.patient:painPosition(), Vector3.new(0, 1, 0)
+	end
+	local size = self.size
+	local pos = torso.CFrame:PointToWorldSpace(Vector3.new(s.X * size.X * 0.5, s.Y * size.Y * 0.5, size.Z * 0.5))
+	return pos, -torso.CFrame.LookVector
+end
+
+-- 등을 위에서 내려다봄 (머리 쪽이 화면 위)
+function Scene:camera()
+	local torso = self.torso
 	if torso then
 		local back = -torso.CFrame.LookVector
 		local cam = torso.Position + back * 5.2 - torso.CFrame.UpVector * 0.6
-		ctx.cam.moveTo(CFrame.lookAt(cam, torso.Position, torso.CFrame.UpVector), 0.8)
+		self.ctx.cam.moveTo(CFrame.lookAt(cam, torso.Position, torso.CFrame.UpVector), 0.8)
 	end
+end
 
-	local folder = Instance.new("Folder")
-	folder.Name = "Cups"
-	folder.Parent = workspace
-	fx:track(function()
-		task.delay(4, function()
-			folder:Destroy()
-		end)
-	end)
+function Scene:place(k)
+	if self.cups[k] then
+		return
+	end
+	local CUP = self.CUP
+	local pos, n = self:surface(k)
+	local c = {}
+	c.mark = newPart(self.folder, {
+		Name = "CupMark",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(0.02, CUP * 0.95, CUP * 0.95),
+		Color = MARK,
+		Material = Enum.Material.SmoothPlastic,
+		Transparency = 1,
+	})
+	c.mark.CFrame = alongCFrame(pos + n * 0.012, n)
+	c.dome = newPart(self.folder, {
+		Name = "CupDome",
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.new(CUP * 0.8, CUP * 0.8, CUP * 0.8),
+		Color = self.torso and self.torso.Color or Color3.fromRGB(230, 180, 150),
+		Material = Enum.Material.SmoothPlastic,
+	})
+	c.dome.CFrame = CFrame.new(pos - n * CUP * 0.3)
+	c.glass = newPart(self.folder, {
+		Name = "CupGlass",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(CUP * 1.05, CUP, CUP),
+		Color = GLASS,
+		Material = Enum.Material.Glass,
+		Transparency = 0.45,
+		Reflectance = 0.15,
+	})
+	-- 위에서 떨어지듯 붙음
+	c.glass.CFrame = alongCFrame(pos + n * (CUP * 0.52 + 0.4), n)
+	Util.tween(c.glass, 0.12, { CFrame = alongCFrame(pos + n * CUP * 0.52, n) })
+	Util.tween(c.dome, 0.5, { CFrame = CFrame.new(pos - n * CUP * 0.08) })
+	c.pos, c.n = pos, n
+	self.cups[k] = c
+	Sfx.play("cupon", 0.8, 0.95 + math.random() * 0.12)
+	self.hud.popText("쪽", screenOf(pos) + Vector2.new(0, -40), Color3.fromRGB(255, 226, 236), 26)
+end
 
-	local function surface(k)
-		local s = spots[k]
-		if not torso then
-			return patient:painPosition(), Vector3.new(0, 1, 0)
+-- 기다리는 동안 컵 안쪽이 점점 붉게 (만화풍)
+function Scene:redden(dt)
+	for _, c in pairs(self.cups) do
+		if c.dome and c.dome.Parent then
+			c.dome.Color = c.dome.Color:Lerp(Color3.fromRGB(226, 120, 130), dt * 0.35)
 		end
-		local pos = torso.CFrame:PointToWorldSpace(Vector3.new(s.X * size.X * 0.5, s.Y * size.Y * 0.5, size.Z * 0.5))
-		return pos, -torso.CFrame.LookVector
 	end
+end
+
+function Scene:waitDone()
+	Sfx.play("voice", 0.7, 0.95 + math.random() * 0.1)
+	self.hud.showBubble(nil, "어흐~ 시원하다…", "Ahh, that's nice…")
+	Sfx.play("chime", 0.5, 1.2)
+end
+
+-- 뽁: 컵이 튀어 올라 바닥으로 떨어짐. last = 마지막 컵
+function Scene:pop(k, combo, last)
+	local c = self.cups[k]
+	if not c or c.off then
+		return
+	end
+	c.off = true
+	local pitch = 0.85 + math.min(combo - 1, 8) * 0.07 + (math.random() - 0.5) * 0.06
+	Sfx.play("cupoff", 0.9, pitch)
+	local syl = last and "복!" or SYLL[math.min(combo, #SYLL)]
+	self.hud.popText(syl, screenOf(c.pos) + Vector2.new(0, -46), Color3.new(1, 1, 1), 30 + math.min(combo, 6) * 3)
+	Common.burst(c.pos + c.n * 0.2, Color3.fromRGB(230, 245, 255), 5)
+	self.ctx.cam.shake(0.12 + math.min(combo, 6) * 0.03)
+	-- 살이 내려가고 자국(만화풍 동그라미)이 남았다가 천천히 사라짐
+	c.dome:Destroy()
+	c.mark.Transparency = 0.25
+	Util.tween(c.mark, 3, { Transparency = 1 })
+	-- 컵: 물리로 튀어 나감
+	local g = c.glass
+	g.Anchored = false
+	g.CanCollide = true
+	g.CanTouch = true
+	local side = Vector3.new((math.random() - 0.5) * 2, 0, (math.random() - 0.5) * 2)
+	g.AssemblyLinearVelocity = c.n * (10 + math.random() * 6) + side * 7
+	g.AssemblyAngularVelocity = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 30
+	local hits = 0
+	local model = self.patient.model
+	local folder = self.folder
+	g.Touched:Connect(function(other)
+		if hits < 2 and not other:IsDescendantOf(model) and other.Parent ~= folder then
+			hits = hits + 1
+			Sfx.play("clink", 0.35 / hits, 0.9 + math.random() * 0.3)
+		end
+	end)
+	task.delay(3.5, function()
+		if g.Parent then
+			g:Destroy()
+		end
+	end)
+end
+
+function Scene:finish(allAtOnce)
+	task.delay(0.4, function()
+		if allAtOnce then
+			local at = self.torso and self.torso.Position or self.patient:painPosition()
+			self.hud.popText("한 번에 우수수!", screenOf(at) + Vector2.new(0, -110), Common.GREEN, 34)
+		end
+		Sfx.play("voice", 0.8, 0.95 + math.random() * 0.1)
+	end)
+end
+
+function Scene:destroy()
+	local folder = self.folder
+	-- 떨어지는 컵이 다 굴러갈 때까지 조금 두었다가 치움
+	task.delay(4, function()
+		folder:Destroy()
+	end)
+end
+
+----------------------------------------------------------------
+-- 시술하는 사람 화면
+----------------------------------------------------------------
+function Cup.run(ctx)
+	local fx = Common.new(ctx)
+	local hud, stats = ctx.hud, ctx.stats
+	local scene = Scene.new(ctx)
+	local spots = scene.spots
+	local relay = ctx.relay or function() end
+	fx:track(function()
+		scene:destroy()
+	end)
+	scene:camera()
 
 	local layer = hud.fxLayer()
-	local cups = {} -- k → { glass, dome, mark, on, off }
 	local marks = {}
 	for k = 1, #spots do
 		marks[k] = fx:track(new("Frame", {
@@ -134,11 +275,8 @@ function Cup.run(ctx)
 	end
 
 	local phase = "place" -- place | wait | pull | done
-	local placed = 0
-	local popped = 0
-	local combo = 0
-	local lastPop = 0
-	local bestCombo = 0
+	local placed, popped = 0, 0
+	local combo, lastPop, bestCombo = 0, 0, 0
 	local t0 = 0
 	local dragging = false
 
@@ -153,53 +291,11 @@ function Cup.run(ctx)
 	end
 	status()
 
-	local function place(k)
-		local pos, n = surface(k)
-		local c = {}
-		c.mark = newPart(folder, {
-			Name = "CupMark",
-			Shape = Enum.PartType.Cylinder,
-			Size = Vector3.new(0.02, CUP * 0.95, CUP * 0.95),
-			Color = MARK,
-			Material = Enum.Material.SmoothPlastic,
-			Transparency = 1,
-		})
-		c.mark.CFrame = alongCFrame(pos + n * 0.012, n)
-		c.dome = newPart(folder, {
-			Name = "CupDome",
-			Shape = Enum.PartType.Ball,
-			Size = Vector3.new(CUP * 0.8, CUP * 0.8, CUP * 0.8),
-			Color = torso and torso.Color or Color3.fromRGB(230, 180, 150),
-			Material = Enum.Material.SmoothPlastic,
-		})
-		c.dome.CFrame = CFrame.new(pos - n * CUP * 0.3)
-		c.glass = newPart(folder, {
-			Name = "CupGlass",
-			Shape = Enum.PartType.Cylinder,
-			Size = Vector3.new(CUP * 1.05, CUP, CUP),
-			Color = GLASS,
-			Material = Enum.Material.Glass,
-			Transparency = 0.45,
-			Reflectance = 0.15,
-		})
-		-- 위에서 떨어지듯 붙음
-		c.glass.CFrame = alongCFrame(pos + n * (CUP * 0.52 + 0.4), n)
-		Util.tween(c.glass, 0.12, { CFrame = alongCFrame(pos + n * CUP * 0.52, n) })
-		Util.tween(c.dome, 0.5, { CFrame = CFrame.new(pos - n * CUP * 0.08) })
-		c.pos, c.n = pos, n
-		cups[k] = c
-		marks[k].Visible = false
-		Sfx.play("cupon", 0.8, 0.95 + math.random() * 0.12)
-		hud.popText("쪽", screenOf(pos) + Vector2.new(0, -40), Color3.fromRGB(255, 226, 236), 26)
-	end
-
-	-- 뽁: 컵이 튀어 올라 바닥으로 떨어짐
 	local function pop(k)
-		local c = cups[k]
+		local c = scene.cups[k]
 		if not c or c.off then
 			return
 		end
-		c.off = true
 		popped = popped + 1
 		local now = os.clock()
 		if now - lastPop < 0.35 then
@@ -209,50 +305,19 @@ function Cup.run(ctx)
 		end
 		lastPop = now
 		bestCombo = math.max(bestCombo, combo)
-		local pitch = 0.85 + math.min(combo - 1, 8) * 0.07 + (math.random() - 0.5) * 0.06
-		Sfx.play("cupoff", 0.9, pitch)
-		local syl = SYLL[math.min(combo, #SYLL)]
-		if popped == #spots then
-			syl = "복!"
-		end
-		hud.popText(syl, screenOf(c.pos) + Vector2.new(0, -46), Color3.new(1, 1, 1), 30 + math.min(combo, 6) * 3)
-		Common.burst(c.pos + c.n * 0.2, Color3.fromRGB(230, 245, 255), 5)
-		ctx.cam.shake(0.12 + math.min(combo, 6) * 0.03)
-		-- 살이 내려가고 자국(만화풍 동그라미)이 남았다가 천천히 사라짐
-		c.dome:Destroy()
-		c.mark.Transparency = 0.25
-		Util.tween(c.mark, 3, { Transparency = 1 })
-		-- 컵: 물리로 튀어 나감
-		local g = c.glass
-		g.Anchored = false
-		g.CanCollide = true
-		g.CanTouch = true
-		local side = Vector3.new((math.random() - 0.5) * 2, 0, (math.random() - 0.5) * 2)
-		g.AssemblyLinearVelocity = c.n * (10 + math.random() * 6) + side * 7
-		g.AssemblyAngularVelocity = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 30
-		local hits = 0
-		g.Touched:Connect(function(other)
-			if hits < 2 and not other:IsDescendantOf(patient.model) and other.Parent ~= folder then
-				hits = hits + 1
-				Sfx.play("clink", 0.35 / hits, 0.9 + math.random() * 0.3)
-			end
-		end)
-		task.delay(3.5, function()
-			if g.Parent then
-				g:Destroy()
-			end
-		end)
+		local last = popped == #spots
+		relay("pop", k, combo, last)
+		scene:pop(k, combo, last)
 		status()
-		if popped == #spots then
+		if last then
 			phase = "done"
 			fx.locked = true
-			stats.perfect = stats.perfect + (bestCombo >= #spots and 2 or 0)
-			task.delay(0.4, function()
-				if bestCombo >= #spots then
-					hud.popText("한 번에 우수수!", screenOf(torso and torso.Position or c.pos) + Vector2.new(0, -110), Common.GREEN, 34)
-				end
-				Sfx.play("voice", 0.8, 0.95 + math.random() * 0.1)
-			end)
+			local all = bestCombo >= #spots
+			if all then
+				stats.perfect = stats.perfect + 2
+			end
+			relay("finish", all)
+			scene:finish(all)
 			task.delay(2, function()
 				fx:cleanup()
 				ctx.onDone()
@@ -264,37 +329,34 @@ function Cup.run(ctx)
 		phase = "wait"
 		status()
 		hud.setHint("그대로 " .. WAIT .. "초")
+		relay("wait")
 		task.spawn(function()
 			local t = 0
 			while t < WAIT and phase == "wait" do
 				local dt = task.wait()
 				t = t + dt
-				-- 컵 안쪽이 점점 붉게 (만화풍)
-				for _, c in pairs(cups) do
-					if c.dome and c.dome.Parent then
-						c.dome.Color = c.dome.Color:Lerp(Color3.fromRGB(226, 120, 130), dt * 0.35)
-					end
-				end
+				scene:redden(dt)
 				hud.setStatus(string.format("그대로 두기 · %.1f", math.max(0, WAIT - t)), Color3.fromRGB(255, 210, 220))
 			end
 			if phase ~= "wait" then
 				return
 			end
-			Sfx.play("voice", 0.7, 0.95 + math.random() * 0.1)
-			hud.showBubble(nil, "어흐~ 시원하다…", "Ahh, that's nice…")
+			relay("pull")
+			scene:waitDone()
 			phase = "pull"
 			status()
 			hud.setHint("부항 위를 쭉 드래그 · 한 번에 떼기")
-			Sfx.play("chime", 0.5, 1.2)
 		end)
 	end
 
 	local function tryPlace(p)
 		for k = 1, #spots do
-			if not cups[k] then
-				local s = screenOf((surface(k)))
+			if not scene.cups[k] then
+				local s = screenOf((scene:surface(k)))
 				if (p - s).Magnitude <= HIT then
-					place(k)
+					relay("place", k)
+					scene:place(k)
+					marks[k].Visible = false
 					placed = placed + 1
 					stats.perfect = stats.perfect + 1
 					status()
@@ -311,11 +373,9 @@ function Cup.run(ctx)
 
 	local function sweep(p)
 		for k = 1, #spots do
-			local c = cups[k]
-			if c and not c.off then
-				if (p - screenOf(c.pos)).Magnitude <= HIT then
-					pop(k)
-				end
+			local c = scene.cups[k]
+			if c and not c.off and (p - screenOf(c.pos)).Magnitude <= HIT then
+				pop(k)
 			end
 		end
 	end
@@ -365,12 +425,46 @@ function Cup.run(ctx)
 		local pulse = 34 + math.sin(t0 * 6) * 4
 		for k = 1, #spots do
 			if marks[k].Visible then
-				local s = screenOf((surface(k)))
+				local s = screenOf((scene:surface(k)))
 				marks[k].Position = UDim2.fromOffset(s.X, s.Y)
 				marks[k].Size = UDim2.fromOffset(pulse, pulse)
 			end
 		end
 	end)
+end
+
+----------------------------------------------------------------
+-- 누워 있는 플레이어 환자 화면
+----------------------------------------------------------------
+function Cup.mirror(ctx)
+	local scene = Scene.new(ctx)
+	scene:camera()
+	local waiting = false
+	local m = {}
+	function m.event(kind, a, b, c)
+		if kind == "place" then
+			scene:place(a)
+		elseif kind == "wait" then
+			waiting = true
+			task.spawn(function()
+				while waiting do
+					scene:redden(task.wait())
+				end
+			end)
+		elseif kind == "pull" then
+			waiting = false
+			scene:waitDone()
+		elseif kind == "pop" then
+			scene:pop(a, b or 1, c)
+		elseif kind == "finish" then
+			scene:finish(a)
+		end
+	end
+	function m.destroy()
+		waiting = false
+		scene:destroy()
+	end
+	return m
 end
 
 return Cup

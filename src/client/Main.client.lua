@@ -66,6 +66,7 @@ local role = nil -- "doctor" | "patient"
 local myClinic = nil -- 의사가 맡은 한의원 번호
 local clinicFolder = nil
 local treatingPlayer = nil -- 지금 진찰 중인 플레이어 환자 정보
+local treatingDemo = nil -- 2층 침대에 누운 플레이어 환자 시술 중 { player, b }
 local examBed = 1 -- 지금 진찰 중인 침대
 local guided = false
 
@@ -147,7 +148,24 @@ local function startExam(b)
 	b = b or 1
 	local patient = nil
 	state = "exam"
-	if b == 1 and occupantWaiting() then
+	treatingDemo = nil
+	local mat = Customers.mattressOf(myClinic, b)
+	if Config.isUpstairs(b) and mat and (mat:GetAttribute("Player") or 0) ~= 0 then
+		-- 2층 침대에 누운 플레이어 환자
+		local ok, uid = pcall(function()
+			return remote("StartDemoTreat"):InvokeServer(b)
+		end)
+		local pl = ok and type(uid) == "number" and Players:GetPlayerByUserId(uid)
+		local data = pl and Config.demoData(Config.BedTech[b], pl.DisplayName)
+		if not pl or not pl.Character or not data then
+			state = "clinic"
+			return
+		end
+		data.ko = "잘 부탁드려요!"
+		data.en = "Please go ahead!"
+		treatingDemo = { player = pl, b = b }
+		patient = PatientCtl.fromCharacter(pl.Character, data)
+	elseif b == 1 and occupantWaiting() then
 		-- 다친 플레이어 환자 먼저
 		local ok, res = pcall(function()
 			return remote("StartTreat"):InvokeServer()
@@ -305,7 +323,14 @@ startFix = function(patient)
 	CamCtl.moveTo(CFrame.lookAt(focus + Vector3.new(0.4, 6.5, 5), focus), 0.7)
 
 	local onFx = nil
-	if patient.isPlayer then
+	local relay = nil
+	if treatingDemo then
+		-- 누워 있는 플레이어 화면에도 침/컵/뜸이 똑같이 보이게
+		local dfx = remote("DemoFx")
+		relay = function(...)
+			dfx:FireServer(...)
+		end
+	elseif patient.isPlayer then
 		-- 누워 있는 플레이어에게도 같은 소리/효과가 가도록 서버로
 		local fx = remote("TreatFx")
 		onFx = function(q, key, theta)
@@ -318,6 +343,7 @@ startFix = function(patient)
 		patient = patient,
 		stats = stats,
 		onFx = onFx,
+		relay = relay,
 		onHurt = function()
 			if data.fix == "moxa" then
 				Hud.showBubble(nil, "앗 뜨거워요!", "Ow, hot!")
@@ -432,6 +458,31 @@ showResult = function(patient)
 	Hud.setHint(nil)
 	task.wait(1.2)
 	Hud.hideBubble()
+	if treatingDemo then
+		local b = treatingDemo.b
+		local ok, res = pcall(function()
+			return remote("DemoTreatDone"):InvokeServer(b, {
+				perfect = stats.perfect,
+				soft = stats.soft,
+				hurt = stats.hurt,
+			})
+		end)
+		res = ok and res or nil
+		InjuryPose.clearOverride(treatingDemo.player)
+		treatingDemo = nil
+		CamCtl.exit()
+		rankUpFx(res)
+		Hud.card({
+			kick = "플레이어 " .. (Config.Techniques[data.fix] and Config.Techniques[data.fix].name or "시술") .. " 끝",
+			text = data.who,
+			stat = "완벽 " .. stats.perfect .. " · 약함 " .. stats.soft .. " · 실수 " .. stats.hurt .. payText(res),
+			button = "진료실로",
+			onClick = function()
+				enterClinic()
+			end,
+		})
+		return
+	end
 	if patient.isPlayer then
 		showPlayerResult(patient)
 		return
@@ -589,6 +640,10 @@ task.spawn(function()
 					end
 					local waiting = (m:GetAttribute("Customer") or 0) ~= 0 and not m:GetAttribute("Treating")
 					local playerWaiting = b == 1 and occupantWaiting()
+					-- 2층 침대에 누운 플레이어 (혼자 체험으로 넘어가기 전)
+					if Config.isUpstairs(b) and (m:GetAttribute("Player") or 0) ~= 0 then
+						playerWaiting = not m:GetAttribute("DemoTreating") and not m:GetAttribute("DemoSelf")
+					end
 					call.Enabled = mine and state == "clinic" and (waiting or playerWaiting)
 					-- 2층: 환자 플레이어는 빈 침대에 누워 직접 체험
 					local lie = m:FindFirstChild("LiePrompt")
@@ -600,6 +655,9 @@ task.spawn(function()
 					end
 					call.ActionText = playerWaiting and "다친 환자 진찰"
 						or (Config.BedTech[b] and (Config.Techniques[Config.BedTech[b]].name .. " 시술") or "손님 진찰")
+					if playerWaiting and Config.BedTech[b] then
+						call.ActionText = "플레이어 " .. Config.Techniques[Config.BedTech[b]].name .. " 시술"
+					end
 				end
 			end
 		end
@@ -663,6 +721,13 @@ task.spawn(function()
 				enterClinic()
 			elseif treatingPlayer then
 				Hud.setHint(tostring(a))
+			end
+		elseif kind == "DemoWaiting" then
+			local tech = Config.Techniques[Config.BedTech[a] or ""]
+			Sfx.play("chime", 0.7)
+			Hud.popText("🛏 2층 " .. (tech and tech.name or "") .. " 침대 · " .. tostring(b), mid + Vector2.new(0, -120), Color3.fromRGB(255, 210, 230), 28)
+			if state == "clinic" then
+				Hud.setHint(tostring(b) .. " 님 2층 " .. (tech and tech.name or "") .. " 대기 · " .. Config.SELF_TREAT_WAIT .. "초 안에 침대 옆에서 [E]")
 			end
 		elseif kind == "CustomerArrived" then
 			local p = Config.patientData(b)
