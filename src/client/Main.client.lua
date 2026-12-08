@@ -590,6 +590,14 @@ task.spawn(function()
 					local waiting = (m:GetAttribute("Customer") or 0) ~= 0 and not m:GetAttribute("Treating")
 					local playerWaiting = b == 1 and occupantWaiting()
 					call.Enabled = mine and state == "clinic" and (waiting or playerWaiting)
+					-- 2층: 환자 플레이어는 빈 침대에 누워 직접 체험
+					local lie = m:FindFirstChild("LiePrompt")
+					if lie then
+						lie.Enabled = role == "patient"
+							and PatientMode.canDemo()
+							and (m:GetAttribute("Player") or 0) == 0
+							and (m:GetAttribute("Customer") or 0) == 0
+					end
 					call.ActionText = playerWaiting and "다친 환자 진찰"
 						or (Config.BedTech[b] and (Config.Techniques[Config.BedTech[b]].name .. " 시술") or "손님 진찰")
 				end

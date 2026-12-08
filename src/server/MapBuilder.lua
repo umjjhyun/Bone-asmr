@@ -370,6 +370,17 @@ local function upstairs(root)
 	for b = 3, 5 do
 		local bed = treatmentBed(m, b)
 		bed.Mattress.CallPrompt.ObjectText = Config.Techniques[Config.BedTech[b]].name
+		-- 환자 플레이어: 누워서 직접 체험 (내 화면에서만 켜짐)
+		local lie = Instance.new("ProximityPrompt")
+		lie.Name = "LiePrompt"
+		lie.ActionText = "누워 보기"
+		lie.ObjectText = Config.Techniques[Config.BedTech[b]].name .. " 체험"
+		lie.KeyboardKeyCode = Enum.KeyCode.E
+		lie.HoldDuration = 0
+		lie.MaxActivationDistance = 12
+		lie.RequiresLineOfSight = false
+		lie.Enabled = false
+		lie.Parent = bed.Mattress
 		local c = L.bedCenter + Config.bedOffset(b)
 		local plate = block(m, "StationSign", Vector3.new(7, 1.8, 0.3), c.X, F2 + 8, -33.4, Color3.fromRGB(250, 244, 236))
 		surfaceText(plate, Enum.NormalId.Back, names[b], Color3.fromRGB(120, 50, 90))

@@ -431,6 +431,25 @@ Config.MoxaPoints = {
 	gwanwon = { name = "관원", x = 0, y = -1.05 },
 }
 
+-- 환자 플레이어가 2층 침대에 누워 직접 체험할 때 쓰는 시술 데이터 (그 시술 손님 중 가장 큰 것)
+function Config.demoData(tech, name)
+	local list = Config.customersFor(tech)
+	local base = Config.patientData(list[#list])
+	if not base then
+		return nil
+	end
+	local d = {}
+	for k, v in pairs(base) do
+		d[k] = v
+	end
+	d.who = name or "나"
+	d.ko = "한번 받아 볼게요."
+	d.en = "Let me try it."
+	d.done = "어흐~ 좋다!"
+	d.demo = true
+	return d
+end
+
 -- 시술 침대에 맞는 손님 번호들
 function Config.customersFor(tech)
 	local list = {}
@@ -524,9 +543,13 @@ function Config.clinicLayout(i)
 end
 
 -- 침대에 누운 자세 (HumanoidRootPart 기준). 얼굴은 위, 머리는 베개(+x) 쪽
-function Config.lyingCFrame(layout)
+function Config.lyingCFrame(layout, prone)
 	local c = layout.bedCenter
 	local pos = Vector3.new(c.X + 0.4, c.Y + layout.bedSize.Y + 0.55, c.Z)
+	if prone then
+		-- 엎드림 (등이 위)
+		return CFrame.lookAt(pos, pos - Vector3.new(0, 1, 0), Vector3.new(1, 0, 0))
+	end
 	return CFrame.lookAt(pos, pos + Vector3.new(0, 1, 0), Vector3.new(1, 0, 0))
 end
 

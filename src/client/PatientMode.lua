@@ -12,6 +12,7 @@ local PatientCtl = require(script.Parent:WaitForChild("PatientCtl"))
 local Sfx = require(script.Parent:WaitForChild("Sfx"))
 local Collection = require(script.Parent:WaitForChild("Collection"))
 local Voice = require(script.Parent:WaitForChild("Voice"))
+local InjuryPose = require(script.Parent:WaitForChild("InjuryPose"))
 local UserInputService = game:GetService("UserInputService")
 
 local PatientMode = {}
@@ -151,6 +152,11 @@ end
 
 function PatientMode.isActive()
 	return active
+end
+
+-- 2층 시술실 침대에 누워 볼 수 있나 (마을에 있고 다친 상태가 아닐 때도 됨)
+function PatientMode.canDemo()
+	return active and state == "town"
 end
 
 function PatientMode.isInjured()
@@ -432,8 +438,93 @@ local function onHealed(hid, keys, doctorName, claim)
 	})
 end
 
+----------------------------------------------------------------
+-- 2층 체험: 미용침/부항/뜸 침대에 누워 내 몸에 직접 해 보기
+----------------------------------------------------------------
+local function endDemo()
+	state = "town"
+	me = nil
+	-- 체험 중에 덮어쓴 관절 각도 풀기 (다친 상태면 원래대로 꺾임)
+	InjuryPose.clearOverride(player)
+	showVoice(false)
+	setAnimations(true)
+	CamCtl.exit()
+	Hud.hideBubble()
+	Hud.setStatus(nil)
+	Hud.setHint(nil)
+	Collection.setEnabled(true)
+	pcall(function()
+		remotes():WaitForChild("DemoDone"):FireServer()
+	end)
+end
+
+local function onDemoBed(i, b)
+	local tech = Config.BedTech[b]
+	local data = tech and Config.demoData(tech, player.DisplayName)
+	local char = player.Character
+	local method = data and deps.fixMethods[tech]
+	if not data or not char or not method then
+		endDemo()
+		return
+	end
+	state = "demo"
+	deps.setControls(false)
+	Collection.setEnabled(false)
+	setAnimations(false)
+	showVoice(true)
+	local L = Config.bedLayout(i, b)
+	CamCtl.enter(CFrame.lookAt(L.examCameraPos, L.examCameraFocus), 50)
+	local name = Config.Techniques[tech].name
+	Hud.setChip(name .. " 체험 · " .. i .. "호점 2층", Color3.fromRGB(150, 70, 120))
+	Hud.setHint("누워서 " .. name .. " 받는 중 · 오른쪽 [어흐~]")
+	me = PatientCtl.fromCharacter(char, data)
+	me:setTheta(0)
+	task.wait(1.2)
+	if state ~= "demo" then
+		return
+	end
+	Hud.setHint(method.hint or "탭!")
+	stats = { perfect = 0, soft = 0, hurt = 0, wrong = 0, collected = {} }
+	local ok, err = pcall(function()
+		method.run({
+			hud = Hud,
+			cam = CamCtl,
+			patient = me,
+			stats = stats,
+			onHurt = function() end,
+			onDone = function()
+				if state ~= "demo" then
+					return
+				end
+				endDemo()
+				Sfx.play("chime", 0.6)
+				Hud.card({
+					kick = name .. " 체험 끝",
+					text = "“" .. data.done .. "”",
+					stat = "완벽 " .. stats.perfect .. " · 약함 " .. stats.soft .. " · 실수 " .. stats.hurt,
+					button = "닫기",
+					onClick = function()
+						deps.setControls(true)
+						townHud()
+					end,
+				})
+			end,
+		})
+	end)
+	if not ok then
+		Hud.showError("체험 시작 중 오류:\n" .. tostring(err))
+		endDemo()
+		deps.setControls(true)
+		townHud()
+	end
+end
+
 function PatientMode.onNotify(kind, a, b, c, d)
 	if not active then
+		return
+	end
+	if kind == "DemoBed" then
+		task.spawn(onDemoBed, a, b)
 		return
 	end
 	if kind == "Injured" then

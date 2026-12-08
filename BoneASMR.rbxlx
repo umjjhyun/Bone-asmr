@@ -433,6 +433,25 @@ Config.MoxaPoints = {
 	gwanwon = { name = "관원", x = 0, y = -1.05 },
 }
 
+-- 환자 플레이어가 2층 침대에 누워 직접 체험할 때 쓰는 시술 데이터 (그 시술 손님 중 가장 큰 것)
+function Config.demoData(tech, name)
+	local list = Config.customersFor(tech)
+	local base = Config.patientData(list[#list])
+	if not base then
+		return nil
+	end
+	local d = {}
+	for k, v in pairs(base) do
+		d[k] = v
+	end
+	d.who = name or "나"
+	d.ko = "한번 받아 볼게요."
+	d.en = "Let me try it."
+	d.done = "어흐~ 좋다!"
+	d.demo = true
+	return d
+end
+
 -- 시술 침대에 맞는 손님 번호들
 function Config.customersFor(tech)
 	local list = {}
@@ -526,9 +545,13 @@ function Config.clinicLayout(i)
 end
 
 -- 침대에 누운 자세 (HumanoidRootPart 기준). 얼굴은 위, 머리는 베개(+x) 쪽
-function Config.lyingCFrame(layout)
+function Config.lyingCFrame(layout, prone)
 	local c = layout.bedCenter
 	local pos = Vector3.new(c.X + 0.4, c.Y + layout.bedSize.Y + 0.55, c.Z)
+	if prone then
+		-- 엎드림 (등이 위)
+		return CFrame.lookAt(pos, pos - Vector3.new(0, 1, 0), Vector3.new(1, 0, 0))
+	end
 	return CFrame.lookAt(pos, pos + Vector3.new(0, 1, 0), Vector3.new(1, 0, 0))
 end
 
@@ -1532,7 +1555,7 @@ local customerDone = remote("RemoteFunction", "CustomerDone")
 local shopRemote = remote("RemoteFunction", "Shop")
 local notify = remote("RemoteEvent", "Notify") -- 서버 → 클라이언트 알림 (종류, ...)
 local voiceRemote = remote("RemoteEvent", "Voice") -- 누운 환자의 「어흐~」 → 모두에게
-local voiceRemote = remote("RemoteEvent", "Voice") -- 누운 환자의 「어흐~」 → 모두에게
+local demoDone = remote("RemoteEvent", "DemoDone") -- 2층 체험 끝 (환자 플레이어 → 서버)
 remotes.Parent = ReplicatedStorage
 
 local clinicFolders = MapBuilder.build()
@@ -1826,6 +1849,8 @@ for i, folder in ipairs(clinicFolders) do
 end
 
 local injuries = {} -- [player] = { hazard }
+local demoBeds = {} -- [player] = { c, b } 2층 체험 중
+local demoLeave -- 아래에서 정의
 local immune = {} -- [player] = os.clock() 까지 다치지 않음
 
 local function getData(player)
@@ -2354,6 +2379,7 @@ end
 -- 다시 태어나면 역할에 맞는 곳에서 시작, 다친 상태는 풀림
 onCharacter = function(player, character)
 	leaveBed(player)
+	demoLeave(player)
 	injuries[player] = nil
 	player:SetAttribute("Injury", nil)
 	player:SetAttribute("InjuryTheta", nil)
@@ -2365,6 +2391,75 @@ onCharacter = function(player, character)
 	end
 end
 
+----------------------------------------------------------------
+-- 2층 체험: 환자 플레이어가 미용침/부항/뜸 침대에 누워 직접 해 봄
+----------------------------------------------------------------
+demoLeave = function(player)
+	local d = demoBeds[player]
+	if not d then
+		return
+	end
+	demoBeds[player] = nil
+	local bed = d.c.beds[d.b]
+	bed.player = nil
+	bed.nextT = workspace:GetServerTimeNow() + Config.CUSTOMER_FIRST + 5
+	if bed.mattress then
+		bed.mattress:SetAttribute("Player", 0)
+	end
+	local hum, char = humanoidOf(player)
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if root and root.Anchored then
+		root.Anchored = false
+		if hum then
+			hum.PlatformStand = false
+		end
+		local L = Config.bedLayout(d.c.index, d.b)
+		local p = L.standSpot + Vector3.new(0, 3, 0)
+		char:PivotTo(CFrame.lookAt(p, Vector3.new(L.bedCenter.X, p.Y, L.bedCenter.Z)))
+	end
+end
+
+local function demoLie(player, c, b)
+	local bed = c.beds[b]
+	if player:GetAttribute("Role") ~= "patient" or demoBeds[player] or clinicOfOccupant(player) then
+		return
+	end
+	if not bed.mattress or bed.player or bed.cust ~= 0 then
+		return
+	end
+	local hum, char = humanoidOf(player)
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local L = Config.bedLayout(c.index, b)
+	if not root or not hum or (root.Position - L.bedCenter).Magnitude > 16 then
+		return
+	end
+	demoBeds[player] = { c = c, b = b }
+	bed.player = player
+	bed.mattress:SetAttribute("Player", player.UserId)
+	root.Anchored = true
+	hum.PlatformStand = true
+	char:PivotTo(Config.lyingCFrame(L, Config.BedTech[b] == "cup"))
+	notify:FireClient(player, "DemoBed", c.index, b)
+end
+
+for _, c in ipairs(clinics) do
+	local up = c.folder:FindFirstChild("Upstairs")
+	for b = 3, Config.BED_COUNT do
+		local bedModel = up and up:FindFirstChild("TreatmentBed" .. b)
+		local m = bedModel and bedModel:FindFirstChild("Mattress")
+		local prompt = m and m:FindFirstChild("LiePrompt")
+		if prompt then
+			prompt.Triggered:Connect(function(player)
+				demoLie(player, c, b)
+			end)
+		end
+	end
+end
+
+demoDone.OnServerEvent:Connect(function(player)
+	demoLeave(player)
+end)
+
 -- 누운 환자 플레이어의 「어흐~」: 침대에 누워 있을 때만, 너무 자주는 안 됨
 local lastVoice = {}
 voiceRemote.OnServerEvent:Connect(function(player, variant)
@@ -2373,6 +2468,9 @@ voiceRemote.OnServerEvent:Connect(function(player, variant)
 		if c.occupant == player then
 			onBed = true
 		end
+	end
+	if demoBeds[player] then
+		onBed = true
 	end
 	local now = os.clock()
 	if not onBed or (lastVoice[player] and now - lastVoice[player] < 0.7) then
@@ -2385,6 +2483,7 @@ end)
 
 Players.PlayerRemoving:Connect(function(player)
 	lastVoice[player] = nil
+	demoLeave(player)
 	releaseDoctor(player)
 	leaveBed(player)
 	injuries[player] = nil
@@ -2470,6 +2569,9 @@ task.spawn(function()
 				if locked and bed.mattress and c.doctor and bed.cust == 0 then
 					local _, rk = Config.techRank(tech)
 					setTimer(bed, Config.Techniques[tech].name .. " · " .. rk.name .. "부터", Color3.fromRGB(255, 190, 220))
+				elseif bed.player then
+					-- 환자 플레이어가 누워서 체험 중: 손님 안 옴
+					setTimer(bed, "체험 중 · " .. bed.player.DisplayName, Color3.fromRGB(255, 210, 230))
 				elseif not c.doctor or not bed.mattress then
 					if bed.cust ~= 0 then
 						bed.cust = 0
@@ -3090,6 +3192,17 @@ local function upstairs(root)
 	for b = 3, 5 do
 		local bed = treatmentBed(m, b)
 		bed.Mattress.CallPrompt.ObjectText = Config.Techniques[Config.BedTech[b]].name
+		-- 환자 플레이어: 누워서 직접 체험 (내 화면에서만 켜짐)
+		local lie = Instance.new("ProximityPrompt")
+		lie.Name = "LiePrompt"
+		lie.ActionText = "누워 보기"
+		lie.ObjectText = Config.Techniques[Config.BedTech[b]].name .. " 체험"
+		lie.KeyboardKeyCode = Enum.KeyCode.E
+		lie.HoldDuration = 0
+		lie.MaxActivationDistance = 12
+		lie.RequiresLineOfSight = false
+		lie.Enabled = false
+		lie.Parent = bed.Mattress
 		local c = L.bedCenter + Config.bedOffset(b)
 		local plate = block(m, "StationSign", Vector3.new(7, 1.8, 0.3), c.X, F2 + 8, -33.4, Color3.fromRGB(250, 244, 236))
 		surfaceText(plate, Enum.NormalId.Back, names[b], Color3.fromRGB(120, 50, 90))
@@ -6012,6 +6125,14 @@ task.spawn(function()
 					local waiting = (m:GetAttribute("Customer") or 0) ~= 0 and not m:GetAttribute("Treating")
 					local playerWaiting = b == 1 and occupantWaiting()
 					call.Enabled = mine and state == "clinic" and (waiting or playerWaiting)
+					-- 2층: 환자 플레이어는 빈 침대에 누워 직접 체험
+					local lie = m:FindFirstChild("LiePrompt")
+					if lie then
+						lie.Enabled = role == "patient"
+							and PatientMode.canDemo()
+							and (m:GetAttribute("Player") or 0) == 0
+							and (m:GetAttribute("Customer") or 0) == 0
+					end
 					call.ActionText = playerWaiting and "다친 환자 진찰"
 						or (Config.BedTech[b] and (Config.Techniques[Config.BedTech[b]].name .. " 시술") or "손님 진찰")
 				end
@@ -6484,6 +6605,7 @@ local PatientCtl = require(script.Parent:WaitForChild("PatientCtl"))
 local Sfx = require(script.Parent:WaitForChild("Sfx"))
 local Collection = require(script.Parent:WaitForChild("Collection"))
 local Voice = require(script.Parent:WaitForChild("Voice"))
+local InjuryPose = require(script.Parent:WaitForChild("InjuryPose"))
 local UserInputService = game:GetService("UserInputService")
 
 local PatientMode = {}
@@ -6623,6 +6745,11 @@ end
 
 function PatientMode.isActive()
 	return active
+end
+
+-- 2층 시술실 침대에 누워 볼 수 있나 (마을에 있고 다친 상태가 아닐 때도 됨)
+function PatientMode.canDemo()
+	return active and state == "town"
 end
 
 function PatientMode.isInjured()
@@ -6904,8 +7031,93 @@ local function onHealed(hid, keys, doctorName, claim)
 	})
 end
 
+----------------------------------------------------------------
+-- 2층 체험: 미용침/부항/뜸 침대에 누워 내 몸에 직접 해 보기
+----------------------------------------------------------------
+local function endDemo()
+	state = "town"
+	me = nil
+	-- 체험 중에 덮어쓴 관절 각도 풀기 (다친 상태면 원래대로 꺾임)
+	InjuryPose.clearOverride(player)
+	showVoice(false)
+	setAnimations(true)
+	CamCtl.exit()
+	Hud.hideBubble()
+	Hud.setStatus(nil)
+	Hud.setHint(nil)
+	Collection.setEnabled(true)
+	pcall(function()
+		remotes():WaitForChild("DemoDone"):FireServer()
+	end)
+end
+
+local function onDemoBed(i, b)
+	local tech = Config.BedTech[b]
+	local data = tech and Config.demoData(tech, player.DisplayName)
+	local char = player.Character
+	local method = data and deps.fixMethods[tech]
+	if not data or not char or not method then
+		endDemo()
+		return
+	end
+	state = "demo"
+	deps.setControls(false)
+	Collection.setEnabled(false)
+	setAnimations(false)
+	showVoice(true)
+	local L = Config.bedLayout(i, b)
+	CamCtl.enter(CFrame.lookAt(L.examCameraPos, L.examCameraFocus), 50)
+	local name = Config.Techniques[tech].name
+	Hud.setChip(name .. " 체험 · " .. i .. "호점 2층", Color3.fromRGB(150, 70, 120))
+	Hud.setHint("누워서 " .. name .. " 받는 중 · 오른쪽 [어흐~]")
+	me = PatientCtl.fromCharacter(char, data)
+	me:setTheta(0)
+	task.wait(1.2)
+	if state ~= "demo" then
+		return
+	end
+	Hud.setHint(method.hint or "탭!")
+	stats = { perfect = 0, soft = 0, hurt = 0, wrong = 0, collected = {} }
+	local ok, err = pcall(function()
+		method.run({
+			hud = Hud,
+			cam = CamCtl,
+			patient = me,
+			stats = stats,
+			onHurt = function() end,
+			onDone = function()
+				if state ~= "demo" then
+					return
+				end
+				endDemo()
+				Sfx.play("chime", 0.6)
+				Hud.card({
+					kick = name .. " 체험 끝",
+					text = "“" .. data.done .. "”",
+					stat = "완벽 " .. stats.perfect .. " · 약함 " .. stats.soft .. " · 실수 " .. stats.hurt,
+					button = "닫기",
+					onClick = function()
+						deps.setControls(true)
+						townHud()
+					end,
+				})
+			end,
+		})
+	end)
+	if not ok then
+		Hud.showError("체험 시작 중 오류:\n" .. tostring(err))
+		endDemo()
+		deps.setControls(true)
+		townHud()
+	end
+end
+
 function PatientMode.onNotify(kind, a, b, c, d)
 	if not active then
+		return
+	end
+	if kind == "DemoBed" then
+		task.spawn(onDemoBed, a, b)
 		return
 	end
 	if kind == "Injured" then

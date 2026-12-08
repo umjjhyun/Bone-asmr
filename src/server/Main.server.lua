@@ -42,7 +42,7 @@ local customerDone = remote("RemoteFunction", "CustomerDone")
 local shopRemote = remote("RemoteFunction", "Shop")
 local notify = remote("RemoteEvent", "Notify") -- 서버 → 클라이언트 알림 (종류, ...)
 local voiceRemote = remote("RemoteEvent", "Voice") -- 누운 환자의 「어흐~」 → 모두에게
-local voiceRemote = remote("RemoteEvent", "Voice") -- 누운 환자의 「어흐~」 → 모두에게
+local demoDone = remote("RemoteEvent", "DemoDone") -- 2층 체험 끝 (환자 플레이어 → 서버)
 remotes.Parent = ReplicatedStorage
 
 local clinicFolders = MapBuilder.build()
@@ -336,6 +336,8 @@ for i, folder in ipairs(clinicFolders) do
 end
 
 local injuries = {} -- [player] = { hazard }
+local demoBeds = {} -- [player] = { c, b } 2층 체험 중
+local demoLeave -- 아래에서 정의
 local immune = {} -- [player] = os.clock() 까지 다치지 않음
 
 local function getData(player)
@@ -864,6 +866,7 @@ end
 -- 다시 태어나면 역할에 맞는 곳에서 시작, 다친 상태는 풀림
 onCharacter = function(player, character)
 	leaveBed(player)
+	demoLeave(player)
 	injuries[player] = nil
 	player:SetAttribute("Injury", nil)
 	player:SetAttribute("InjuryTheta", nil)
@@ -875,6 +878,75 @@ onCharacter = function(player, character)
 	end
 end
 
+----------------------------------------------------------------
+-- 2층 체험: 환자 플레이어가 미용침/부항/뜸 침대에 누워 직접 해 봄
+----------------------------------------------------------------
+demoLeave = function(player)
+	local d = demoBeds[player]
+	if not d then
+		return
+	end
+	demoBeds[player] = nil
+	local bed = d.c.beds[d.b]
+	bed.player = nil
+	bed.nextT = workspace:GetServerTimeNow() + Config.CUSTOMER_FIRST + 5
+	if bed.mattress then
+		bed.mattress:SetAttribute("Player", 0)
+	end
+	local hum, char = humanoidOf(player)
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if root and root.Anchored then
+		root.Anchored = false
+		if hum then
+			hum.PlatformStand = false
+		end
+		local L = Config.bedLayout(d.c.index, d.b)
+		local p = L.standSpot + Vector3.new(0, 3, 0)
+		char:PivotTo(CFrame.lookAt(p, Vector3.new(L.bedCenter.X, p.Y, L.bedCenter.Z)))
+	end
+end
+
+local function demoLie(player, c, b)
+	local bed = c.beds[b]
+	if player:GetAttribute("Role") ~= "patient" or demoBeds[player] or clinicOfOccupant(player) then
+		return
+	end
+	if not bed.mattress or bed.player or bed.cust ~= 0 then
+		return
+	end
+	local hum, char = humanoidOf(player)
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local L = Config.bedLayout(c.index, b)
+	if not root or not hum or (root.Position - L.bedCenter).Magnitude > 16 then
+		return
+	end
+	demoBeds[player] = { c = c, b = b }
+	bed.player = player
+	bed.mattress:SetAttribute("Player", player.UserId)
+	root.Anchored = true
+	hum.PlatformStand = true
+	char:PivotTo(Config.lyingCFrame(L, Config.BedTech[b] == "cup"))
+	notify:FireClient(player, "DemoBed", c.index, b)
+end
+
+for _, c in ipairs(clinics) do
+	local up = c.folder:FindFirstChild("Upstairs")
+	for b = 3, Config.BED_COUNT do
+		local bedModel = up and up:FindFirstChild("TreatmentBed" .. b)
+		local m = bedModel and bedModel:FindFirstChild("Mattress")
+		local prompt = m and m:FindFirstChild("LiePrompt")
+		if prompt then
+			prompt.Triggered:Connect(function(player)
+				demoLie(player, c, b)
+			end)
+		end
+	end
+end
+
+demoDone.OnServerEvent:Connect(function(player)
+	demoLeave(player)
+end)
+
 -- 누운 환자 플레이어의 「어흐~」: 침대에 누워 있을 때만, 너무 자주는 안 됨
 local lastVoice = {}
 voiceRemote.OnServerEvent:Connect(function(player, variant)
@@ -883,6 +955,9 @@ voiceRemote.OnServerEvent:Connect(function(player, variant)
 		if c.occupant == player then
 			onBed = true
 		end
+	end
+	if demoBeds[player] then
+		onBed = true
 	end
 	local now = os.clock()
 	if not onBed or (lastVoice[player] and now - lastVoice[player] < 0.7) then
@@ -895,6 +970,7 @@ end)
 
 Players.PlayerRemoving:Connect(function(player)
 	lastVoice[player] = nil
+	demoLeave(player)
 	releaseDoctor(player)
 	leaveBed(player)
 	injuries[player] = nil
@@ -980,6 +1056,9 @@ task.spawn(function()
 				if locked and bed.mattress and c.doctor and bed.cust == 0 then
 					local _, rk = Config.techRank(tech)
 					setTimer(bed, Config.Techniques[tech].name .. " · " .. rk.name .. "부터", Color3.fromRGB(255, 190, 220))
+				elseif bed.player then
+					-- 환자 플레이어가 누워서 체험 중: 손님 안 옴
+					setTimer(bed, "체험 중 · " .. bed.player.DisplayName, Color3.fromRGB(255, 210, 230))
 				elseif not c.doctor or not bed.mattress then
 					if bed.cust ~= 0 then
 						bed.cust = 0
