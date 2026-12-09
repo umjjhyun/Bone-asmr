@@ -46,6 +46,7 @@ local demoDone = remote("RemoteEvent", "DemoDone") -- 2층 체험 끝 (환자 �
 local startDemoTreat = remote("RemoteFunction", "StartDemoTreat") -- 의사: 2층에 누운 플레이어 시술 시작
 local demoTreatDone = remote("RemoteFunction", "DemoTreatDone") -- 의사: 시술 끝
 local demoFx = remote("RemoteEvent", "DemoFx") -- 의사 시술 장면 → 누운 플레이어 화면
+local demoArea = remote("RemoteEvent", "DemoArea") -- 미용침 침대: 환자가 고른 부위 (face/neck/back/waist)
 remotes.Parent = ReplicatedStorage
 
 local clinicFolders = MapBuilder.build()
@@ -895,10 +896,12 @@ demoLeave = function(player)
 	bed.player = nil
 	bed.demoTreater = nil
 	bed.demoSelf = false
+	bed.demoArea = nil
 	bed.demoToken = (bed.demoToken or 0) + 1
 	if bed.mattress then
 		bed.mattress:SetAttribute("DemoTreating", false)
 		bed.mattress:SetAttribute("DemoSelf", false)
+		bed.mattress:SetAttribute("NeedleArea", "")
 	end
 	if doctor and doctor.Parent and not d.finished then
 		notify:FireClient(doctor, "PatientLeft", "환자 퇴장")
@@ -920,6 +923,7 @@ demoLeave = function(player)
 	end
 end
 
+local demoChooseArea, demoBegin
 local function demoLie(player, c, b)
 	local bed = c.beds[b]
 	if player:GetAttribute("Role") ~= "patient" or demoBeds[player] or clinicOfOccupant(player) then
@@ -942,13 +946,54 @@ local function demoLie(player, c, b)
 	char:PivotTo(Config.lyingCFrame(L, Config.BedTech[b] == "cup"))
 	bed.demoTreater = nil
 	bed.demoSelf = false
+	bed.demoArea = nil
+	bed.mattress:SetAttribute("NeedleArea", "")
+	bed.demoToken = (bed.demoToken or 0) + 1
+	if Config.BedTech[b] == "needle" then
+		-- 침 맞을 부위부터 고름 (안 고르면 얼굴)
+		local my = bed.demoToken
+		notify:FireClient(player, "DemoChoose", c.index, b)
+		task.delay(Config.NEEDLE_CHOOSE_WAIT, function()
+			if bed.demoToken == my and bed.player == player and not bed.demoArea then
+				demoChooseArea(player, "face")
+			end
+		end)
+		return
+	end
+	demoBegin(player, c, b)
+end
+
+-- 미용침 부위 고름 → 엎드릴 부위면 다시 눕히고 시작
+demoChooseArea = function(player, area)
+	local d = demoBeds[player]
+	if not d or Config.BedTech[d.b] ~= "needle" or type(area) ~= "string" or not Config.NeedleAreas[area] then
+		return
+	end
+	local bed = d.c.beds[d.b]
+	if bed.player ~= player or bed.demoArea then
+		return
+	end
+	bed.demoArea = area
+	bed.mattress:SetAttribute("NeedleArea", area)
+	local _, char = humanoidOf(player)
+	if char then
+		char:PivotTo(Config.lyingCFrame(Config.bedLayout(d.c.index, d.b), Config.NeedleAreas[area].prone))
+	end
+	demoBegin(player, d.c, d.b)
+end
+demoArea.OnServerEvent:Connect(demoChooseArea)
+
+-- 의사 기다리기 또는 바로 혼자 체험
+demoBegin = function(player, c, b)
+	local bed = c.beds[b]
+	local area = bed.demoArea
 	bed.demoToken = (bed.demoToken or 0) + 1
 	local my = bed.demoToken
 	if c.doctor then
 		-- 의사가 있으면 기다렸다가, 시간 안에 안 오면 혼자 체험
 		bed.mattress:SetAttribute("DemoSelf", false)
-		notify:FireClient(player, "DemoBed", c.index, b, c.doctor.DisplayName, Config.SELF_TREAT_WAIT)
-		notify:FireClient(c.doctor, "DemoWaiting", b, player.DisplayName)
+		notify:FireClient(player, "DemoBed", c.index, b, c.doctor.DisplayName, Config.SELF_TREAT_WAIT, area)
+		notify:FireClient(c.doctor, "DemoWaiting", b, player.DisplayName, area)
 		task.delay(Config.SELF_TREAT_WAIT, function()
 			if bed.demoToken == my and bed.player == player and not bed.demoTreater then
 				bed.demoSelf = true
@@ -959,7 +1004,7 @@ local function demoLie(player, c, b)
 	else
 		bed.demoSelf = true
 		bed.mattress:SetAttribute("DemoSelf", true)
-		notify:FireClient(player, "DemoBed", c.index, b, nil, 0)
+		notify:FireClient(player, "DemoBed", c.index, b, nil, 0, area)
 	end
 end
 
@@ -967,6 +1012,9 @@ startDemoTreat.OnServerInvoke = function(doctor, b)
 	local c = clinicOfDoctor(doctor)
 	local bed = c and type(b) == "number" and c.beds[b]
 	if not bed or not Config.BedTech[b] or not bed.player or bed.demoTreater or bed.demoSelf then
+		return nil
+	end
+	if Config.BedTech[b] == "needle" and not bed.demoArea then
 		return nil
 	end
 	bed.demoTreater = doctor

@@ -254,6 +254,40 @@ Config.Acupoints = {
 	hyeopgeoL = { name = "협거", x = -0.72, y = -0.55, depth = { 0.55, 0.75 } },
 	hyeopgeoR = { name = "협거", x = 0.72, y = -0.55, depth = { 0.55, 0.75 } },
 	seungjang = { name = "승장", x = 0, y = -0.78, depth = { 0.45, 0.62 } },
+
+	-- 몸 뒤쪽 (엎드려 누움). part = 붙는 몸 파트, 뒷면 기준 x 좌우, y 위아래
+	pungjiL = { name = "풍지", part = "Head", x = -0.42, y = -0.42, depth = { 0.3, 0.5 } },
+	pungjiR = { name = "풍지", part = "Head", x = 0.42, y = -0.42, depth = { 0.3, 0.5 } },
+	pungbu = { name = "풍부", part = "Head", x = 0, y = -0.55, depth = { 0.35, 0.52 } },
+	cheonjuL = { name = "천주", part = "Head", x = -0.22, y = -0.8, depth = { 0.35, 0.55 } },
+	cheonjuR = { name = "천주", part = "Head", x = 0.22, y = -0.8, depth = { 0.35, 0.55 } },
+	daechu = { name = "대추", part = "UpperTorso", x = 0, y = 0.9, depth = { 0.4, 0.6 } },
+	gyeonjeongL = { name = "견정", part = "UpperTorso", x = -0.7, y = 0.88, depth = { 0.45, 0.65 } },
+	gyeonjeongR = { name = "견정", part = "UpperTorso", x = 0.7, y = 0.88, depth = { 0.45, 0.65 } },
+	pyesuL = { name = "폐수", part = "UpperTorso", x = -0.32, y = 0.5, depth = { 0.4, 0.6 } },
+	pyesuR = { name = "폐수", part = "UpperTorso", x = 0.32, y = 0.5, depth = { 0.4, 0.6 } },
+	gohwangL = { name = "고황", part = "UpperTorso", x = -0.66, y = 0.35, depth = { 0.45, 0.65 } },
+	gohwangR = { name = "고황", part = "UpperTorso", x = 0.66, y = 0.35, depth = { 0.45, 0.65 } },
+	simsuL = { name = "심수", part = "UpperTorso", x = -0.32, y = 0.1, depth = { 0.4, 0.62 } },
+	simsuR = { name = "심수", part = "UpperTorso", x = 0.32, y = 0.1, depth = { 0.4, 0.62 } },
+	gyeoksuL = { name = "격수", part = "UpperTorso", x = -0.32, y = -0.3, depth = { 0.45, 0.65 } },
+	gyeoksuR = { name = "격수", part = "UpperTorso", x = 0.32, y = -0.3, depth = { 0.45, 0.65 } },
+	sinsuL = { name = "신수", part = "UpperTorso", x = -0.32, y = -0.8, depth = { 0.5, 0.7 } },
+	sinsuR = { name = "신수", part = "UpperTorso", x = 0.32, y = -0.8, depth = { 0.5, 0.7 } },
+	jisilL = { name = "지실", part = "UpperTorso", x = -0.7, y = -0.8, depth = { 0.5, 0.72 } },
+	jisilR = { name = "지실", part = "UpperTorso", x = 0.7, y = -0.8, depth = { 0.5, 0.72 } },
+	yoyang = { name = "요양관", part = "LowerTorso", x = 0, y = 0.2, depth = { 0.5, 0.7 } },
+	daejangL = { name = "대장수", part = "LowerTorso", x = -0.36, y = 0, depth = { 0.55, 0.75 } },
+	daejangR = { name = "대장수", part = "LowerTorso", x = 0.36, y = 0, depth = { 0.55, 0.75 } },
+}
+
+-- 침 맞는 부위 (2층 미용침 침대에서 환자 플레이어가 고름). prone = 엎드림, cam = 카메라 거리
+Config.NEEDLE_AREAS = { "face", "neck", "back", "waist" }
+Config.NeedleAreas = {
+	face = { name = "얼굴", icon = "🙂", prone = false, cam = 4.6 },
+	neck = { name = "목", icon = "🦒", prone = true, cam = 4.4 },
+	back = { name = "등", icon = "🔙", prone = true, cam = 5.6 },
+	waist = { name = "허리", icon = "🧍", prone = true, cam = 5.4 },
 }
 
 local HEAD_JOINT = { part = "Head", attachment = "NeckRigAttachment", motor = "Neck", axis = "Y" }
@@ -322,6 +356,48 @@ Config.AcuPatients = {
 		pants = rgb("#5c6cb0"),
 		hair = rgb("#e8d070"),
 		points = { "indang", "taeyangL", "taeyangR", "younghyangL", "younghyangR", "hyeopgeoL", "hyeopgeoR" },
+	},
+	{
+		id = "acu_neck",
+		area = "neck",
+		who = "모니터만 보는 개발자",
+		ko = "목이 앞으로 쭉 빠졌어요.",
+		en = "My neck sticks forward.",
+		part = "목 · Neck",
+		done = "목이 쑥 들어간 느낌이에요!",
+		skin = rgb("#e6b892"),
+		shirt = rgb("#3a4a5a"),
+		pants = rgb("#2a2c30"),
+		hair = rgb("#24201c"),
+		points = { "pungjiL", "pungjiR", "cheonjuL", "cheonjuR", "daechu", "gyeonjeongL", "gyeonjeongR" },
+	},
+	{
+		id = "acu_back",
+		area = "back",
+		who = "배낭 메고 출근하는 대학원생",
+		ko = "날개뼈 사이가 콕콕 쑤셔요.",
+		en = "It stings between my shoulder blades.",
+		part = "등 · Back",
+		done = "등에 날개 단 것 같아요!",
+		skin = rgb("#f0c6a2"),
+		shirt = rgb("#6a8a5a"),
+		pants = rgb("#34383e"),
+		hair = rgb("#1a1612"),
+		points = { "pyesuL", "pyesuR", "gohwangL", "gohwangR", "simsuL", "simsuR", "gyeoksuL", "gyeoksuR" },
+	},
+	{
+		id = "acu_waist",
+		area = "waist",
+		who = "장거리 운전한 기사님",
+		ko = "허리가 뻐근해서 못 앉겠어요.",
+		en = "My lower back is too stiff to sit.",
+		part = "허리 · Lower back",
+		done = "허리가 쫙 펴지네요!",
+		skin = rgb("#d4a07a"),
+		shirt = rgb("#c8a040"),
+		pants = rgb("#2e2e34"),
+		hair = rgb("#3a3a3a"),
+		points = { "sinsuL", "sinsuR", "jisilL", "jisilR", "yoyang", "daejangL", "daejangR" },
 	},
 }
 -- 부항 손님 (엎드려 누움, 등에 컵) / 뜸 손님 (배에 뜸)
@@ -419,8 +495,11 @@ for k, p in ipairs(Config.AcuPatients) do
 	p.index = Config.ACU_BASE + k
 	p.fix = p.fix or "needle"
 	p.beauty = true
-	p.prone = p.fix == "cup"
-	p.joint = p.fix == "needle" and HEAD_JOINT or BACK_JOINT
+	if p.fix == "needle" then
+		p.area = p.area or "face"
+	end
+	p.prone = p.fix == "cup" or (p.area ~= nil and Config.NeedleAreas[p.area].prone)
+	p.joint = p.area == "face" and HEAD_JOINT or BACK_JOINT
 	p.bones = {}
 end
 
@@ -433,10 +512,21 @@ Config.MoxaPoints = {
 	gwanwon = { name = "관원", x = 0, y = -1.05 },
 }
 
--- 환자 플레이어가 2층 침대에 누워 직접 체험할 때 쓰는 시술 데이터 (그 시술 손님 중 가장 큰 것)
-function Config.demoData(tech, name)
+-- 환자 플레이어가 2층 침대에 누워 직접 체험할 때 쓰는 시술 데이터
+-- (그 시술 손님 중 가장 큰 것. 침은 고른 부위 area 의 손님 중에서)
+function Config.demoData(tech, name, area)
 	local list = Config.customersFor(tech)
 	local base = Config.patientData(list[#list])
+	if tech == "needle" then
+		area = Config.NeedleAreas[area or ""] and area or "face"
+		base = nil
+		for _, idx in ipairs(list) do
+			local p = Config.patientData(idx)
+			if p.area == area and (not base or #p.points >= #base.points) then
+				base = p
+			end
+		end
+	end
 	if not base then
 		return nil
 	end
@@ -514,6 +604,7 @@ Config.Layout = {
 Config.MAX_DOCTORS = 3
 Config.CLINIC_COUNT = 3
 Config.TownSpawn = Vector3.new(0, 3, 88) -- 환자가 시작하는 곳 (공원)
+Config.NEEDLE_CHOOSE_WAIT = 20 -- 미용침 침대에서 부위 고르는 시간 (지나면 얼굴)
 Config.SELF_TREAT_WAIT = 30 -- 의사가 이 시간 안에 진료를 안 시작하면 원장님(NPC) 안내로 직접 치료
 
 -- i 번 한의원의 위치 (2번이 가운데, 원래 좌표)
@@ -1559,6 +1650,7 @@ local demoDone = remote("RemoteEvent", "DemoDone") -- 2층 체험 끝 (환자 �
 local startDemoTreat = remote("RemoteFunction", "StartDemoTreat") -- 의사: 2층에 누운 플레이어 시술 시작
 local demoTreatDone = remote("RemoteFunction", "DemoTreatDone") -- 의사: 시술 끝
 local demoFx = remote("RemoteEvent", "DemoFx") -- 의사 시술 장면 → 누운 플레이어 화면
+local demoArea = remote("RemoteEvent", "DemoArea") -- 미용침 침대: 환자가 고른 부위 (face/neck/back/waist)
 remotes.Parent = ReplicatedStorage
 
 local clinicFolders = MapBuilder.build()
@@ -2408,10 +2500,12 @@ demoLeave = function(player)
 	bed.player = nil
 	bed.demoTreater = nil
 	bed.demoSelf = false
+	bed.demoArea = nil
 	bed.demoToken = (bed.demoToken or 0) + 1
 	if bed.mattress then
 		bed.mattress:SetAttribute("DemoTreating", false)
 		bed.mattress:SetAttribute("DemoSelf", false)
+		bed.mattress:SetAttribute("NeedleArea", "")
 	end
 	if doctor and doctor.Parent and not d.finished then
 		notify:FireClient(doctor, "PatientLeft", "환자 퇴장")
@@ -2433,6 +2527,7 @@ demoLeave = function(player)
 	end
 end
 
+local demoChooseArea, demoBegin
 local function demoLie(player, c, b)
 	local bed = c.beds[b]
 	if player:GetAttribute("Role") ~= "patient" or demoBeds[player] or clinicOfOccupant(player) then
@@ -2455,13 +2550,54 @@ local function demoLie(player, c, b)
 	char:PivotTo(Config.lyingCFrame(L, Config.BedTech[b] == "cup"))
 	bed.demoTreater = nil
 	bed.demoSelf = false
+	bed.demoArea = nil
+	bed.mattress:SetAttribute("NeedleArea", "")
+	bed.demoToken = (bed.demoToken or 0) + 1
+	if Config.BedTech[b] == "needle" then
+		-- 침 맞을 부위부터 고름 (안 고르면 얼굴)
+		local my = bed.demoToken
+		notify:FireClient(player, "DemoChoose", c.index, b)
+		task.delay(Config.NEEDLE_CHOOSE_WAIT, function()
+			if bed.demoToken == my and bed.player == player and not bed.demoArea then
+				demoChooseArea(player, "face")
+			end
+		end)
+		return
+	end
+	demoBegin(player, c, b)
+end
+
+-- 미용침 부위 고름 → 엎드릴 부위면 다시 눕히고 시작
+demoChooseArea = function(player, area)
+	local d = demoBeds[player]
+	if not d or Config.BedTech[d.b] ~= "needle" or type(area) ~= "string" or not Config.NeedleAreas[area] then
+		return
+	end
+	local bed = d.c.beds[d.b]
+	if bed.player ~= player or bed.demoArea then
+		return
+	end
+	bed.demoArea = area
+	bed.mattress:SetAttribute("NeedleArea", area)
+	local _, char = humanoidOf(player)
+	if char then
+		char:PivotTo(Config.lyingCFrame(Config.bedLayout(d.c.index, d.b), Config.NeedleAreas[area].prone))
+	end
+	demoBegin(player, d.c, d.b)
+end
+demoArea.OnServerEvent:Connect(demoChooseArea)
+
+-- 의사 기다리기 또는 바로 혼자 체험
+demoBegin = function(player, c, b)
+	local bed = c.beds[b]
+	local area = bed.demoArea
 	bed.demoToken = (bed.demoToken or 0) + 1
 	local my = bed.demoToken
 	if c.doctor then
 		-- 의사가 있으면 기다렸다가, 시간 안에 안 오면 혼자 체험
 		bed.mattress:SetAttribute("DemoSelf", false)
-		notify:FireClient(player, "DemoBed", c.index, b, c.doctor.DisplayName, Config.SELF_TREAT_WAIT)
-		notify:FireClient(c.doctor, "DemoWaiting", b, player.DisplayName)
+		notify:FireClient(player, "DemoBed", c.index, b, c.doctor.DisplayName, Config.SELF_TREAT_WAIT, area)
+		notify:FireClient(c.doctor, "DemoWaiting", b, player.DisplayName, area)
 		task.delay(Config.SELF_TREAT_WAIT, function()
 			if bed.demoToken == my and bed.player == player and not bed.demoTreater then
 				bed.demoSelf = true
@@ -2472,7 +2608,7 @@ local function demoLie(player, c, b)
 	else
 		bed.demoSelf = true
 		bed.mattress:SetAttribute("DemoSelf", true)
-		notify:FireClient(player, "DemoBed", c.index, b, nil, 0)
+		notify:FireClient(player, "DemoBed", c.index, b, nil, 0, area)
 	end
 end
 
@@ -2480,6 +2616,9 @@ startDemoTreat.OnServerInvoke = function(doctor, b)
 	local c = clinicOfDoctor(doctor)
 	local bed = c and type(b) == "number" and c.beds[b]
 	if not bed or not Config.BedTech[b] or not bed.player or bed.demoTreater or bed.demoSelf then
+		return nil
+	end
+	if Config.BedTech[b] == "needle" and not bed.demoArea then
 		return nil
 	end
 	bed.demoTreater = doctor
@@ -5821,7 +5960,8 @@ local function startExam(b)
 			return remote("StartDemoTreat"):InvokeServer(b)
 		end)
 		local pl = ok and type(uid) == "number" and Players:GetPlayerByUserId(uid)
-		local data = pl and Config.demoData(Config.BedTech[b], pl.DisplayName)
+		local area = mat:GetAttribute("NeedleArea")
+		local data = pl and Config.demoData(Config.BedTech[b], pl.DisplayName, area ~= "" and area or nil)
 		if not pl or not pl.Character or not data then
 			state = "clinic"
 			return
@@ -5974,7 +6114,11 @@ startFix = function(patient)
 	local method = FixMethods[data.fix] or FixMethods.hold
 	local tech = Config.Techniques[data.fix]
 	if data.beauty then
-		Hud.setChip((tech and tech.name or "미용침") .. " · " .. data.part, Color3.fromRGB(150, 70, 120))
+		local tname = tech and tech.name or "미용침"
+		if data.fix == "needle" and data.area and data.area ~= "face" then
+			tname = "침"
+		end
+		Hud.setChip(tname .. " · " .. data.part, Color3.fromRGB(150, 70, 120))
 	else
 		Hud.setChip(
 			"STEP 2 · " .. (tech and tech.name or "교정") .. " · " .. data.part .. " · " .. (method.title or ""),
@@ -6308,6 +6452,10 @@ task.spawn(function()
 					-- 2층 침대에 누운 플레이어 (혼자 체험으로 넘어가기 전)
 					if Config.isUpstairs(b) and (m:GetAttribute("Player") or 0) ~= 0 then
 						playerWaiting = not m:GetAttribute("DemoTreating") and not m:GetAttribute("DemoSelf")
+						-- 미용침: 환자가 부위를 고른 뒤부터
+						if Config.BedTech[b] == "needle" and (m:GetAttribute("NeedleArea") or "") == "" then
+							playerWaiting = false
+						end
 					end
 					call.Enabled = mine and state == "clinic" and (waiting or playerWaiting)
 					-- 2층: 환자 플레이어는 빈 침대에 누워 직접 체험
@@ -6322,6 +6470,10 @@ task.spawn(function()
 						or (Config.BedTech[b] and (Config.Techniques[Config.BedTech[b]].name .. " 시술") or "손님 진찰")
 					if playerWaiting and Config.BedTech[b] then
 						call.ActionText = "플레이어 " .. Config.Techniques[Config.BedTech[b]].name .. " 시술"
+						local area = Config.NeedleAreas[m:GetAttribute("NeedleArea") or ""]
+						if Config.BedTech[b] == "needle" and area then
+							call.ActionText = "플레이어 침 시술 · " .. area.name
+						end
 					end
 				end
 			end
@@ -6358,9 +6510,9 @@ end
 
 -- 서버 알림
 task.spawn(function()
-	remote("Notify").OnClientEvent:Connect(function(kind, a, b, c, d)
+	remote("Notify").OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		if role == "patient" then
-			PatientMode.onNotify(kind, a, b, c, d)
+			PatientMode.onNotify(kind, a, b, c, d, e)
 			return
 		end
 		if role ~= "doctor" then
@@ -6389,6 +6541,10 @@ task.spawn(function()
 			end
 		elseif kind == "DemoWaiting" then
 			local tech = Config.Techniques[Config.BedTech[a] or ""]
+			local area = Config.NeedleAreas[c or ""]
+			if area then
+				tech = { name = "침 · " .. area.name }
+			end
 			Sfx.play("chime", 0.7)
 			Hud.popText("🛏 2층 " .. (tech and tech.name or "") .. " 침대 · " .. tostring(b), mid + Vector2.new(0, -120), Color3.fromRGB(255, 210, 230), 28)
 			if state == "clinic" then
@@ -7231,7 +7387,25 @@ end
 ----------------------------------------------------------------
 local demo = nil -- { i, b, tech, data, method, mirror, token }
 
+-- 미용침 침대: 침 맞을 부위 고르기 (얼굴 / 목 / 등 / 허리)
+local areaPanel = nil
+local function hideAreas()
+	if areaPanel then
+		areaPanel:Destroy()
+		areaPanel = nil
+	end
+end
+
+local function techLabel(tech, area)
+	local a = Config.NeedleAreas[area or ""]
+	if tech == "needle" and a and area ~= "face" then
+		return "침 · " .. a.name
+	end
+	return Config.Techniques[tech].name
+end
+
 local function endDemo()
+	hideAreas()
 	state = "town"
 	me = nil
 	if demo and demo.mirror then
@@ -7273,7 +7447,7 @@ local function runSelf()
 	end
 	demo.running = true
 	local d = demo
-	local name = Config.Techniques[d.tech].name
+	local name = d.label or Config.Techniques[d.tech].name
 	Hud.setChip(name .. " 체험 · 혼자", Color3.fromRGB(150, 70, 120))
 	Hud.setHint(d.method.hint or "탭!")
 	stats = { perfect = 0, soft = 0, hurt = 0, wrong = 0, collected = {} }
@@ -7312,7 +7486,7 @@ local function onDemoDoctor(doctorName)
 	end
 	demo.running = true
 	demo.token = (demo.token or 0) + 1
-	local name = Config.Techniques[demo.tech].name
+	local name = demo.label or Config.Techniques[demo.tech].name
 	Hud.setChip(name .. " · " .. tostring(doctorName) .. " 선생님", Color3.fromRGB(150, 70, 120))
 	Hud.setHint(tostring(doctorName) .. " 선생님 시술 중 · 오른쪽 [어흐~]")
 	Sfx.play("chime", 0.5)
@@ -7329,7 +7503,7 @@ local function onDemoHealed(doctorName)
 		return
 	end
 	local d = demo
-	local name = Config.Techniques[d.tech].name
+	local name = d.label or Config.Techniques[d.tech].name
 	task.wait(1)
 	if demo ~= d then
 		return
@@ -7338,9 +7512,88 @@ local function onDemoHealed(doctorName)
 	demoCard(name .. " 끝", tostring(doctorName) .. " 선생님 시술", "“" .. d.data.done .. "”")
 end
 
-local function onDemoBed(i, b, doctorName, waitSec)
+local function showAreas(i, b)
+	hideAreas()
+	state = "demo"
+	deps.setControls(false)
+	Collection.setEnabled(false)
+	setAnimations(false)
+	showVoice(false)
+	local L = Config.bedLayout(i, b)
+	CamCtl.enter(CFrame.lookAt(L.examCameraPos, L.examCameraFocus), 50)
+	Hud.setChip("미용침 침대 · " .. i .. "호점 2층", Color3.fromRGB(150, 70, 120))
+	Hud.setHint("침 맞을 부위 선택")
+	local panel = Instance.new("Frame")
+	panel.Name = "NeedleAreas"
+	panel.AnchorPoint = Vector2.new(0.5, 0.5)
+	panel.Position = UDim2.fromScale(0.5, 0.55)
+	panel.Size = UDim2.fromOffset(4 * 112 + 3 * 12 + 32, 186)
+	panel.BackgroundColor3 = Color3.fromRGB(40, 30, 38)
+	panel.BackgroundTransparency = 0.15
+	panel.ZIndex = 30
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, 18)
+	c.Parent = panel
+	local title = Instance.new("TextLabel")
+	title.Position = UDim2.fromOffset(0, 12)
+	title.Size = UDim2.new(1, 0, 0, 30)
+	title.BackgroundTransparency = 1
+	title.Text = "침 맞을 부위"
+	title.Font = Enum.Font.GothamBold
+	title.TextSize = 24
+	title.TextColor3 = Color3.fromRGB(255, 210, 230)
+	title.ZIndex = 31
+	title.Parent = panel
+	for k, id in ipairs(Config.NEEDLE_AREAS) do
+		local a = Config.NeedleAreas[id]
+		local btn = Instance.new("TextButton")
+		btn.Name = id
+		btn.Position = UDim2.fromOffset(16 + (k - 1) * 124, 54)
+		btn.Size = UDim2.fromOffset(112, 112)
+		btn.BackgroundColor3 = Color3.fromRGB(255, 236, 244)
+		btn.Text = a.icon .. "\n" .. a.name .. (a.prone and "\n엎드림" or "\n바로 누움")
+		btn.Font = Enum.Font.GothamBold
+		btn.TextSize = 20
+		btn.TextColor3 = Color3.fromRGB(110, 50, 80)
+		btn.ZIndex = 31
+		local bc = Instance.new("UICorner")
+		bc.CornerRadius = UDim.new(0, 14)
+		bc.Parent = btn
+		local st = Instance.new("UIStroke")
+		st.Color = Color3.fromRGB(255, 150, 200)
+		st.Thickness = 3
+		st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		st.Parent = btn
+		btn.Parent = panel
+		btn.Activated:Connect(function()
+			if areaPanel ~= panel then
+				return
+			end
+			Sfx.play("tap", 0.6, 1.4)
+			hideAreas()
+			Hud.setHint(a.name .. " · 눕는 중")
+			pcall(function()
+				remotes():WaitForChild("DemoArea"):FireServer(id)
+			end)
+		end)
+	end
+	panel.Parent = Hud.gui()
+	areaPanel = panel
+	-- 시간 지나면 서버가 얼굴로 정함
+	task.spawn(function()
+		local left = Config.NEEDLE_CHOOSE_WAIT
+		while left > 0 and areaPanel == panel do
+			title.Text = "침 맞을 부위 · " .. left
+			task.wait(1)
+			left = left - 1
+		end
+	end)
+end
+
+local function onDemoBed(i, b, doctorName, waitSec, area)
+	hideAreas()
 	local tech = Config.BedTech[b]
-	local data = tech and Config.demoData(tech, player.DisplayName)
+	local data = tech and Config.demoData(tech, player.DisplayName, area)
 	local char = player.Character
 	local method = data and deps.fixMethods[tech]
 	if not data or not char or not method then
@@ -7348,7 +7601,7 @@ local function onDemoBed(i, b, doctorName, waitSec)
 		return
 	end
 	state = "demo"
-	demo = { i = i, b = b, tech = tech, data = data, method = method }
+	demo = { i = i, b = b, tech = tech, data = data, method = method, label = techLabel(tech, area) }
 	local d = demo
 	deps.setControls(false)
 	Collection.setEnabled(false)
@@ -7356,7 +7609,7 @@ local function onDemoBed(i, b, doctorName, waitSec)
 	showVoice(true)
 	local L = Config.bedLayout(i, b)
 	CamCtl.enter(CFrame.lookAt(L.examCameraPos, L.examCameraFocus), 50)
-	local name = Config.Techniques[tech].name
+	local name = demo.label
 	Hud.setChip(name .. " 체험 · " .. i .. "호점 2층", Color3.fromRGB(150, 70, 120))
 	me = PatientCtl.fromCharacter(char, data)
 	me:setTheta(0)
@@ -7395,12 +7648,15 @@ task.spawn(function()
 	end)
 end)
 
-function PatientMode.onNotify(kind, a, b, c, d)
+function PatientMode.onNotify(kind, a, b, c, d, e)
 	if not active then
 		return
 	end
-	if kind == "DemoBed" then
-		task.spawn(onDemoBed, a, b, c, d)
+	if kind == "DemoChoose" then
+		showAreas(a, b)
+		return
+	elseif kind == "DemoBed" then
+		task.spawn(onDemoBed, a, b, c, d, e)
 		return
 	elseif kind == "DemoSelf" then
 		-- 의사가 안 오거나 시술 중에 나감
@@ -7442,6 +7698,7 @@ function PatientMode.onRespawn()
 	hazardId = nil
 	me = nil
 	waitToken = waitToken + 1
+	hideAreas()
 	if demo and demo.mirror then
 		pcall(demo.mirror.destroy)
 	end
@@ -10603,7 +10860,7 @@ end
 
 return Moxa
 ]]></ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX0000001F"><Properties><string name="Name">Needle</string><ProtectedString name="Source"><![CDATA[-- 2층 시술실: 미용침 — 얼굴 경혈에 침 놓기
+<Item class="ModuleScript" referent="RBX0000001F"><Properties><string name="Name">Needle</string><ProtectedString name="Source"><![CDATA[-- 2층 시술실: 미용침 — 얼굴(바로 누움) 또는 목/등/허리(엎드림) 경혈에 침 놓기
 -- 반짝이는 경혈을 꾹 누르면 침이 들어감 → 깊이 게이지 초록 칸에서 떼기
 -- 초록 = 정확 / 덜 들어감 = 얕음(그대로 둠) / 너무 깊음 = 따끔(다시)
 -- 침을 다 놓으면 15초 그대로 두었다가 하나씩 뽑고 끝 (침은 돌지 않음)
@@ -10657,12 +10914,22 @@ local function screenOf(world)
 	return Vector2.new(p.X, p.Y)
 end
 
--- 경혈의 얼굴 위 위치 (머리 기준). 앞면 = 머리의 -Z
-local function pointWorld(head, ap)
-	local s = head.Size
-	local k = math.sqrt(math.max(0.2, 1 - (ap.x * 0.75) ^ 2 - (ap.y * 0.45) ^ 2))
-	local localPos = Vector3.new(ap.x * s.X * 0.42, ap.y * s.Y * 0.4, -s.Z * 0.5 * k)
-	return head.CFrame:PointToWorldSpace(localPos)
+-- 경혈 위치와 바깥 방향. 앞면 = 파트의 -Z
+-- 얼굴: 머리 앞면(둥글게) / ap.part 가 있으면 그 파트의 뒷면 (머리 뒤는 둥글게, 몸통은 평평)
+local function pointWorld(part, ap)
+	local s = part.Size
+	local back = ap.part ~= nil
+	local side = back and 1 or -1
+	if part.Name == "Head" then
+		local k = math.sqrt(math.max(0.2, 1 - (ap.x * 0.75) ^ 2 - (ap.y * 0.45) ^ 2))
+		local localPos = Vector3.new(ap.x * s.X * 0.42, ap.y * s.Y * 0.4, side * s.Z * 0.5 * k)
+		local tip = part.CFrame:PointToWorldSpace(localPos)
+		local front = part.CFrame.LookVector * -side
+		-- 바깥 방향: 머리 중심에서 경혈 쪽 + 정면(뒤통수)을 섞음
+		return tip, (tip - part.Position).Unit:Lerp(front, 0.5).Unit
+	end
+	local localPos = Vector3.new(ap.x * s.X * 0.45, ap.y * s.Y * 0.48, side * s.Z * 0.5)
+	return part.CFrame:PointToWorldSpace(localPos), part.CFrame.LookVector * -side
 end
 
 local function makeNeedle(folder)
@@ -10714,8 +10981,10 @@ function Scene.new(ctx)
 	self.ctx = ctx
 	self.hud = ctx.hud
 	self.patient = ctx.patient
-	self.head = ctx.patient.model:FindFirstChild("Head")
+	self.model = ctx.patient.model
+	self.head = self.model:FindFirstChild("Head")
 	self.keys = ctx.patient.data.points or { "indang" }
+	self.area = Config.NeedleAreas[ctx.patient.data.area or "face"] or Config.NeedleAreas.face
 	self.folder = Instance.new("Folder")
 	self.folder.Name = "Needles"
 	self.folder.Parent = workspace
@@ -10729,28 +10998,50 @@ function Scene:ap(k)
 end
 
 function Scene:tipAndNormal(k)
-	local head = self.head
-	if not head then
+	local ap = self:ap(k)
+	local part = self.model:FindFirstChild(ap.part or "Head")
+	if not part then
 		return self.patient:painPosition(), Vector3.new(0, 1, 0)
 	end
-	local tip = pointWorld(head, self:ap(k))
-	-- 바깥 방향: 머리 중심에서 경혈 쪽 + 정면을 섞음 (옆얼굴은 비스듬히)
-	local out = (tip - head.Position).Unit:Lerp(head.CFrame.LookVector, 0.5).Unit
-	return tip, out
+	return pointWorld(part, ap)
+end
+
+-- 경혈들의 가운데와 평균 바깥 방향
+function Scene:center()
+	local sum, nsum = Vector3.zero, Vector3.zero
+	for k = 1, #self.keys do
+		local tip, n = self:tipAndNormal(k)
+		sum = sum + tip
+		nsum = nsum + n
+	end
+	local c = sum / math.max(1, #self.keys)
+	local n = nsum.Magnitude > 0.01 and nsum.Unit or Vector3.new(0, 1, 0)
+	return c, n
 end
 
 function Scene:textAt(k)
 	return screenOf((self:tipAndNormal(k))) + Vector2.new(0, -70)
 end
 
--- 얼굴 정면 위에서 내려다보는 카메라 (머리 위쪽이 화면 위)
+-- 침 놓는 자리 위에서 내려다보는 카메라 (머리 쪽이 화면 위)
 function Scene:camera()
 	local head = self.head
-	if head then
-		local n = head.CFrame.LookVector
-		local camPos = head.Position + n * 4.6 - head.CFrame.UpVector * 0.4
-		self.ctx.cam.moveTo(CFrame.lookAt(camPos, head.Position, head.CFrame.UpVector), 0.8)
+	if not head then
+		return
 	end
+	if not self.area.prone then
+		local n = head.CFrame.LookVector
+		local camPos = head.Position + n * self.area.cam - head.CFrame.UpVector * 0.4
+		self.ctx.cam.moveTo(CFrame.lookAt(camPos, head.Position, head.CFrame.UpVector), 0.8)
+		return
+	end
+	local c, n = self:center()
+	local up = head.Position - c
+	up = up - n * up:Dot(n)
+	if up.Magnitude < 0.05 then
+		up = head.CFrame.UpVector
+	end
+	self.ctx.cam.moveTo(CFrame.lookAt(c + n * self.area.cam, c, up.Unit), 0.8)
 end
 
 function Scene:start(k)
@@ -10815,7 +11106,7 @@ end
 
 -- 다 놓음: 15초 그대로 → 하나씩 뽑기
 function Scene:finish(onDone)
-	local center = self.head and self.head.Position or self.patient:painPosition()
+	local center = (self:center())
 	self.hud.popText("침 놓기 끝", screenOf(center) + Vector2.new(0, -120), PINK, 34)
 	task.spawn(function()
 		-- 꽂힌 채로 가만히 15초 (돌리지 않음) → 뽑기

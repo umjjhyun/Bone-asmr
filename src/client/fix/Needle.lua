@@ -1,4 +1,4 @@
--- 2층 시술실: 미용침 — 얼굴 경혈에 침 놓기
+-- 2층 시술실: 미용침 — 얼굴(바로 누움) 또는 목/등/허리(엎드림) 경혈에 침 놓기
 -- 반짝이는 경혈을 꾹 누르면 침이 들어감 → 깊이 게이지 초록 칸에서 떼기
 -- 초록 = 정확 / 덜 들어감 = 얕음(그대로 둠) / 너무 깊음 = 따끔(다시)
 -- 침을 다 놓으면 15초 그대로 두었다가 하나씩 뽑고 끝 (침은 돌지 않음)
@@ -52,12 +52,22 @@ local function screenOf(world)
 	return Vector2.new(p.X, p.Y)
 end
 
--- 경혈의 얼굴 위 위치 (머리 기준). 앞면 = 머리의 -Z
-local function pointWorld(head, ap)
-	local s = head.Size
-	local k = math.sqrt(math.max(0.2, 1 - (ap.x * 0.75) ^ 2 - (ap.y * 0.45) ^ 2))
-	local localPos = Vector3.new(ap.x * s.X * 0.42, ap.y * s.Y * 0.4, -s.Z * 0.5 * k)
-	return head.CFrame:PointToWorldSpace(localPos)
+-- 경혈 위치와 바깥 방향. 앞면 = 파트의 -Z
+-- 얼굴: 머리 앞면(둥글게) / ap.part 가 있으면 그 파트의 뒷면 (머리 뒤는 둥글게, 몸통은 평평)
+local function pointWorld(part, ap)
+	local s = part.Size
+	local back = ap.part ~= nil
+	local side = back and 1 or -1
+	if part.Name == "Head" then
+		local k = math.sqrt(math.max(0.2, 1 - (ap.x * 0.75) ^ 2 - (ap.y * 0.45) ^ 2))
+		local localPos = Vector3.new(ap.x * s.X * 0.42, ap.y * s.Y * 0.4, side * s.Z * 0.5 * k)
+		local tip = part.CFrame:PointToWorldSpace(localPos)
+		local front = part.CFrame.LookVector * -side
+		-- 바깥 방향: 머리 중심에서 경혈 쪽 + 정면(뒤통수)을 섞음
+		return tip, (tip - part.Position).Unit:Lerp(front, 0.5).Unit
+	end
+	local localPos = Vector3.new(ap.x * s.X * 0.45, ap.y * s.Y * 0.48, side * s.Z * 0.5)
+	return part.CFrame:PointToWorldSpace(localPos), part.CFrame.LookVector * -side
 end
 
 local function makeNeedle(folder)
@@ -109,8 +119,10 @@ function Scene.new(ctx)
 	self.ctx = ctx
 	self.hud = ctx.hud
 	self.patient = ctx.patient
-	self.head = ctx.patient.model:FindFirstChild("Head")
+	self.model = ctx.patient.model
+	self.head = self.model:FindFirstChild("Head")
 	self.keys = ctx.patient.data.points or { "indang" }
+	self.area = Config.NeedleAreas[ctx.patient.data.area or "face"] or Config.NeedleAreas.face
 	self.folder = Instance.new("Folder")
 	self.folder.Name = "Needles"
 	self.folder.Parent = workspace
@@ -124,28 +136,50 @@ function Scene:ap(k)
 end
 
 function Scene:tipAndNormal(k)
-	local head = self.head
-	if not head then
+	local ap = self:ap(k)
+	local part = self.model:FindFirstChild(ap.part or "Head")
+	if not part then
 		return self.patient:painPosition(), Vector3.new(0, 1, 0)
 	end
-	local tip = pointWorld(head, self:ap(k))
-	-- 바깥 방향: 머리 중심에서 경혈 쪽 + 정면을 섞음 (옆얼굴은 비스듬히)
-	local out = (tip - head.Position).Unit:Lerp(head.CFrame.LookVector, 0.5).Unit
-	return tip, out
+	return pointWorld(part, ap)
+end
+
+-- 경혈들의 가운데와 평균 바깥 방향
+function Scene:center()
+	local sum, nsum = Vector3.zero, Vector3.zero
+	for k = 1, #self.keys do
+		local tip, n = self:tipAndNormal(k)
+		sum = sum + tip
+		nsum = nsum + n
+	end
+	local c = sum / math.max(1, #self.keys)
+	local n = nsum.Magnitude > 0.01 and nsum.Unit or Vector3.new(0, 1, 0)
+	return c, n
 end
 
 function Scene:textAt(k)
 	return screenOf((self:tipAndNormal(k))) + Vector2.new(0, -70)
 end
 
--- 얼굴 정면 위에서 내려다보는 카메라 (머리 위쪽이 화면 위)
+-- 침 놓는 자리 위에서 내려다보는 카메라 (머리 쪽이 화면 위)
 function Scene:camera()
 	local head = self.head
-	if head then
-		local n = head.CFrame.LookVector
-		local camPos = head.Position + n * 4.6 - head.CFrame.UpVector * 0.4
-		self.ctx.cam.moveTo(CFrame.lookAt(camPos, head.Position, head.CFrame.UpVector), 0.8)
+	if not head then
+		return
 	end
+	if not self.area.prone then
+		local n = head.CFrame.LookVector
+		local camPos = head.Position + n * self.area.cam - head.CFrame.UpVector * 0.4
+		self.ctx.cam.moveTo(CFrame.lookAt(camPos, head.Position, head.CFrame.UpVector), 0.8)
+		return
+	end
+	local c, n = self:center()
+	local up = head.Position - c
+	up = up - n * up:Dot(n)
+	if up.Magnitude < 0.05 then
+		up = head.CFrame.UpVector
+	end
+	self.ctx.cam.moveTo(CFrame.lookAt(c + n * self.area.cam, c, up.Unit), 0.8)
 end
 
 function Scene:start(k)
@@ -210,7 +244,7 @@ end
 
 -- 다 놓음: 15초 그대로 → 하나씩 뽑기
 function Scene:finish(onDone)
-	local center = self.head and self.head.Position or self.patient:painPosition()
+	local center = (self:center())
 	self.hud.popText("침 놓기 끝", screenOf(center) + Vector2.new(0, -120), PINK, 34)
 	task.spawn(function()
 		-- 꽂힌 채로 가만히 15초 (돌리지 않음) → 뽑기

@@ -66,6 +66,8 @@
 - 2층 체험(환자 플레이어): 빈 2층 침대에 [E] 누워 보기(LiePrompt, 손님 없고 아무도 없을 때) → 서버 demoLie 가 눕힘(부항은 엎드림, Config.lyingCFrame(L, prone)) + 그 침대 손님 멈춤(Timer 「체험 중」) → 클라 PatientMode onDemoBed 가 내 캐릭터로 같은 미니게임 실행(Config.demoData) → 끝나면 Remotes.DemoDone 으로 일어남
   - 의사가 있으면: 환자는 30초 대기(DemoBed doctorName) → 의사 [E] 플레이어 시술(StartDemoTreat) → 의사 화면은 X.run + ctx.relay, 서버 DemoFx 중계 → 환자 화면은 X.mirror(같은 Scene 으로 침/컵/뜸 재현) → DemoTreatDone → 환자 DemoHealed. 안 오거나 의사가 나가면 DemoSelf = 혼자 체험
   - Needle/Cup/Moxa 는 Scene(모양·소리) / run(입력) / mirror(알림 재생) 구조
+  - 미용침 침대는 눕자마자 부위 선택(Notify DemoChoose → PatientMode showAreas → Remotes.DemoArea): 얼굴(바로 누움) / 목·등·허리(엎드림). Config.NeedleAreas, NEEDLE_CHOOSE_WAIT(20초 지나면 얼굴). 서버 demoChooseArea 가 다시 눕히고 Mattress 속성 NeedleArea → demoBegin. 의사는 그 부위 경혈로 시술(Config.demoData(tech, name, area))
+  - 몸 뒤 경혈은 Config.Acupoints 에 part(Head/UpperTorso/LowerTorso) 붙은 것. Needle pointWorld 가 그 파트 뒷면에 놓음. 손님도 목/등/허리 침 손님 3명(acu_neck/back/waist, area)
 - 누운 환자 플레이어 「어흐~」 버튼(PatientMode, 키 V): src/client/Voice.lua → Remotes.Voice → 다른 사람 화면엔 머리에서 3D 로 + 머리 위 글자. 서버는 침대에 누운 사람만, 0.7초 간격
 - 소리 추가 `tools/render_extra.js`(node 만으로 합성): voice1~3(성대 펄스+포먼트로 만든 어흐), cupon, cupoff1~3, clink, flick, crackle → Config.Sounds
 

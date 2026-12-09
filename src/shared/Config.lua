@@ -252,6 +252,40 @@ Config.Acupoints = {
 	hyeopgeoL = { name = "협거", x = -0.72, y = -0.55, depth = { 0.55, 0.75 } },
 	hyeopgeoR = { name = "협거", x = 0.72, y = -0.55, depth = { 0.55, 0.75 } },
 	seungjang = { name = "승장", x = 0, y = -0.78, depth = { 0.45, 0.62 } },
+
+	-- 몸 뒤쪽 (엎드려 누움). part = 붙는 몸 파트, 뒷면 기준 x 좌우, y 위아래
+	pungjiL = { name = "풍지", part = "Head", x = -0.42, y = -0.42, depth = { 0.3, 0.5 } },
+	pungjiR = { name = "풍지", part = "Head", x = 0.42, y = -0.42, depth = { 0.3, 0.5 } },
+	pungbu = { name = "풍부", part = "Head", x = 0, y = -0.55, depth = { 0.35, 0.52 } },
+	cheonjuL = { name = "천주", part = "Head", x = -0.22, y = -0.8, depth = { 0.35, 0.55 } },
+	cheonjuR = { name = "천주", part = "Head", x = 0.22, y = -0.8, depth = { 0.35, 0.55 } },
+	daechu = { name = "대추", part = "UpperTorso", x = 0, y = 0.9, depth = { 0.4, 0.6 } },
+	gyeonjeongL = { name = "견정", part = "UpperTorso", x = -0.7, y = 0.88, depth = { 0.45, 0.65 } },
+	gyeonjeongR = { name = "견정", part = "UpperTorso", x = 0.7, y = 0.88, depth = { 0.45, 0.65 } },
+	pyesuL = { name = "폐수", part = "UpperTorso", x = -0.32, y = 0.5, depth = { 0.4, 0.6 } },
+	pyesuR = { name = "폐수", part = "UpperTorso", x = 0.32, y = 0.5, depth = { 0.4, 0.6 } },
+	gohwangL = { name = "고황", part = "UpperTorso", x = -0.66, y = 0.35, depth = { 0.45, 0.65 } },
+	gohwangR = { name = "고황", part = "UpperTorso", x = 0.66, y = 0.35, depth = { 0.45, 0.65 } },
+	simsuL = { name = "심수", part = "UpperTorso", x = -0.32, y = 0.1, depth = { 0.4, 0.62 } },
+	simsuR = { name = "심수", part = "UpperTorso", x = 0.32, y = 0.1, depth = { 0.4, 0.62 } },
+	gyeoksuL = { name = "격수", part = "UpperTorso", x = -0.32, y = -0.3, depth = { 0.45, 0.65 } },
+	gyeoksuR = { name = "격수", part = "UpperTorso", x = 0.32, y = -0.3, depth = { 0.45, 0.65 } },
+	sinsuL = { name = "신수", part = "UpperTorso", x = -0.32, y = -0.8, depth = { 0.5, 0.7 } },
+	sinsuR = { name = "신수", part = "UpperTorso", x = 0.32, y = -0.8, depth = { 0.5, 0.7 } },
+	jisilL = { name = "지실", part = "UpperTorso", x = -0.7, y = -0.8, depth = { 0.5, 0.72 } },
+	jisilR = { name = "지실", part = "UpperTorso", x = 0.7, y = -0.8, depth = { 0.5, 0.72 } },
+	yoyang = { name = "요양관", part = "LowerTorso", x = 0, y = 0.2, depth = { 0.5, 0.7 } },
+	daejangL = { name = "대장수", part = "LowerTorso", x = -0.36, y = 0, depth = { 0.55, 0.75 } },
+	daejangR = { name = "대장수", part = "LowerTorso", x = 0.36, y = 0, depth = { 0.55, 0.75 } },
+}
+
+-- 침 맞는 부위 (2층 미용침 침대에서 환자 플레이어가 고름). prone = 엎드림, cam = 카메라 거리
+Config.NEEDLE_AREAS = { "face", "neck", "back", "waist" }
+Config.NeedleAreas = {
+	face = { name = "얼굴", icon = "🙂", prone = false, cam = 4.6 },
+	neck = { name = "목", icon = "🦒", prone = true, cam = 4.4 },
+	back = { name = "등", icon = "🔙", prone = true, cam = 5.6 },
+	waist = { name = "허리", icon = "🧍", prone = true, cam = 5.4 },
 }
 
 local HEAD_JOINT = { part = "Head", attachment = "NeckRigAttachment", motor = "Neck", axis = "Y" }
@@ -320,6 +354,48 @@ Config.AcuPatients = {
 		pants = rgb("#5c6cb0"),
 		hair = rgb("#e8d070"),
 		points = { "indang", "taeyangL", "taeyangR", "younghyangL", "younghyangR", "hyeopgeoL", "hyeopgeoR" },
+	},
+	{
+		id = "acu_neck",
+		area = "neck",
+		who = "모니터만 보는 개발자",
+		ko = "목이 앞으로 쭉 빠졌어요.",
+		en = "My neck sticks forward.",
+		part = "목 · Neck",
+		done = "목이 쑥 들어간 느낌이에요!",
+		skin = rgb("#e6b892"),
+		shirt = rgb("#3a4a5a"),
+		pants = rgb("#2a2c30"),
+		hair = rgb("#24201c"),
+		points = { "pungjiL", "pungjiR", "cheonjuL", "cheonjuR", "daechu", "gyeonjeongL", "gyeonjeongR" },
+	},
+	{
+		id = "acu_back",
+		area = "back",
+		who = "배낭 메고 출근하는 대학원생",
+		ko = "날개뼈 사이가 콕콕 쑤셔요.",
+		en = "It stings between my shoulder blades.",
+		part = "등 · Back",
+		done = "등에 날개 단 것 같아요!",
+		skin = rgb("#f0c6a2"),
+		shirt = rgb("#6a8a5a"),
+		pants = rgb("#34383e"),
+		hair = rgb("#1a1612"),
+		points = { "pyesuL", "pyesuR", "gohwangL", "gohwangR", "simsuL", "simsuR", "gyeoksuL", "gyeoksuR" },
+	},
+	{
+		id = "acu_waist",
+		area = "waist",
+		who = "장거리 운전한 기사님",
+		ko = "허리가 뻐근해서 못 앉겠어요.",
+		en = "My lower back is too stiff to sit.",
+		part = "허리 · Lower back",
+		done = "허리가 쫙 펴지네요!",
+		skin = rgb("#d4a07a"),
+		shirt = rgb("#c8a040"),
+		pants = rgb("#2e2e34"),
+		hair = rgb("#3a3a3a"),
+		points = { "sinsuL", "sinsuR", "jisilL", "jisilR", "yoyang", "daejangL", "daejangR" },
 	},
 }
 -- 부항 손님 (엎드려 누움, 등에 컵) / 뜸 손님 (배에 뜸)
@@ -417,8 +493,11 @@ for k, p in ipairs(Config.AcuPatients) do
 	p.index = Config.ACU_BASE + k
 	p.fix = p.fix or "needle"
 	p.beauty = true
-	p.prone = p.fix == "cup"
-	p.joint = p.fix == "needle" and HEAD_JOINT or BACK_JOINT
+	if p.fix == "needle" then
+		p.area = p.area or "face"
+	end
+	p.prone = p.fix == "cup" or (p.area ~= nil and Config.NeedleAreas[p.area].prone)
+	p.joint = p.area == "face" and HEAD_JOINT or BACK_JOINT
 	p.bones = {}
 end
 
@@ -431,10 +510,21 @@ Config.MoxaPoints = {
 	gwanwon = { name = "관원", x = 0, y = -1.05 },
 }
 
--- 환자 플레이어가 2층 침대에 누워 직접 체험할 때 쓰는 시술 데이터 (그 시술 손님 중 가장 큰 것)
-function Config.demoData(tech, name)
+-- 환자 플레이어가 2층 침대에 누워 직접 체험할 때 쓰는 시술 데이터
+-- (그 시술 손님 중 가장 큰 것. 침은 고른 부위 area 의 손님 중에서)
+function Config.demoData(tech, name, area)
 	local list = Config.customersFor(tech)
 	local base = Config.patientData(list[#list])
+	if tech == "needle" then
+		area = Config.NeedleAreas[area or ""] and area or "face"
+		base = nil
+		for _, idx in ipairs(list) do
+			local p = Config.patientData(idx)
+			if p.area == area and (not base or #p.points >= #base.points) then
+				base = p
+			end
+		end
+	end
 	if not base then
 		return nil
 	end
@@ -512,6 +602,7 @@ Config.Layout = {
 Config.MAX_DOCTORS = 3
 Config.CLINIC_COUNT = 3
 Config.TownSpawn = Vector3.new(0, 3, 88) -- 환자가 시작하는 곳 (공원)
+Config.NEEDLE_CHOOSE_WAIT = 20 -- 미용침 침대에서 부위 고르는 시간 (지나면 얼굴)
 Config.SELF_TREAT_WAIT = 30 -- 의사가 이 시간 안에 진료를 안 시작하면 원장님(NPC) 안내로 직접 치료
 
 -- i 번 한의원의 위치 (2번이 가운데, 원래 좌표)

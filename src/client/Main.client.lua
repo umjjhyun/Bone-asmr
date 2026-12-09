@@ -156,7 +156,8 @@ local function startExam(b)
 			return remote("StartDemoTreat"):InvokeServer(b)
 		end)
 		local pl = ok and type(uid) == "number" and Players:GetPlayerByUserId(uid)
-		local data = pl and Config.demoData(Config.BedTech[b], pl.DisplayName)
+		local area = mat:GetAttribute("NeedleArea")
+		local data = pl and Config.demoData(Config.BedTech[b], pl.DisplayName, area ~= "" and area or nil)
 		if not pl or not pl.Character or not data then
 			state = "clinic"
 			return
@@ -309,7 +310,11 @@ startFix = function(patient)
 	local method = FixMethods[data.fix] or FixMethods.hold
 	local tech = Config.Techniques[data.fix]
 	if data.beauty then
-		Hud.setChip((tech and tech.name or "미용침") .. " · " .. data.part, Color3.fromRGB(150, 70, 120))
+		local tname = tech and tech.name or "미용침"
+		if data.fix == "needle" and data.area and data.area ~= "face" then
+			tname = "침"
+		end
+		Hud.setChip(tname .. " · " .. data.part, Color3.fromRGB(150, 70, 120))
 	else
 		Hud.setChip(
 			"STEP 2 · " .. (tech and tech.name or "교정") .. " · " .. data.part .. " · " .. (method.title or ""),
@@ -643,6 +648,10 @@ task.spawn(function()
 					-- 2층 침대에 누운 플레이어 (혼자 체험으로 넘어가기 전)
 					if Config.isUpstairs(b) and (m:GetAttribute("Player") or 0) ~= 0 then
 						playerWaiting = not m:GetAttribute("DemoTreating") and not m:GetAttribute("DemoSelf")
+						-- 미용침: 환자가 부위를 고른 뒤부터
+						if Config.BedTech[b] == "needle" and (m:GetAttribute("NeedleArea") or "") == "" then
+							playerWaiting = false
+						end
 					end
 					call.Enabled = mine and state == "clinic" and (waiting or playerWaiting)
 					-- 2층: 환자 플레이어는 빈 침대에 누워 직접 체험
@@ -657,6 +666,10 @@ task.spawn(function()
 						or (Config.BedTech[b] and (Config.Techniques[Config.BedTech[b]].name .. " 시술") or "손님 진찰")
 					if playerWaiting and Config.BedTech[b] then
 						call.ActionText = "플레이어 " .. Config.Techniques[Config.BedTech[b]].name .. " 시술"
+						local area = Config.NeedleAreas[m:GetAttribute("NeedleArea") or ""]
+						if Config.BedTech[b] == "needle" and area then
+							call.ActionText = "플레이어 침 시술 · " .. area.name
+						end
 					end
 				end
 			end
@@ -693,9 +706,9 @@ end
 
 -- 서버 알림
 task.spawn(function()
-	remote("Notify").OnClientEvent:Connect(function(kind, a, b, c, d)
+	remote("Notify").OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		if role == "patient" then
-			PatientMode.onNotify(kind, a, b, c, d)
+			PatientMode.onNotify(kind, a, b, c, d, e)
 			return
 		end
 		if role ~= "doctor" then
@@ -724,6 +737,10 @@ task.spawn(function()
 			end
 		elseif kind == "DemoWaiting" then
 			local tech = Config.Techniques[Config.BedTech[a] or ""]
+			local area = Config.NeedleAreas[c or ""]
+			if area then
+				tech = { name = "침 · " .. area.name }
+			end
 			Sfx.play("chime", 0.7)
 			Hud.popText("🛏 2층 " .. (tech and tech.name or "") .. " 침대 · " .. tostring(b), mid + Vector2.new(0, -120), Color3.fromRGB(255, 210, 230), 28)
 			if state == "clinic" then

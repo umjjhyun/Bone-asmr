@@ -443,7 +443,25 @@ end
 ----------------------------------------------------------------
 local demo = nil -- { i, b, tech, data, method, mirror, token }
 
+-- 미용침 침대: 침 맞을 부위 고르기 (얼굴 / 목 / 등 / 허리)
+local areaPanel = nil
+local function hideAreas()
+	if areaPanel then
+		areaPanel:Destroy()
+		areaPanel = nil
+	end
+end
+
+local function techLabel(tech, area)
+	local a = Config.NeedleAreas[area or ""]
+	if tech == "needle" and a and area ~= "face" then
+		return "침 · " .. a.name
+	end
+	return Config.Techniques[tech].name
+end
+
 local function endDemo()
+	hideAreas()
 	state = "town"
 	me = nil
 	if demo and demo.mirror then
@@ -485,7 +503,7 @@ local function runSelf()
 	end
 	demo.running = true
 	local d = demo
-	local name = Config.Techniques[d.tech].name
+	local name = d.label or Config.Techniques[d.tech].name
 	Hud.setChip(name .. " 체험 · 혼자", Color3.fromRGB(150, 70, 120))
 	Hud.setHint(d.method.hint or "탭!")
 	stats = { perfect = 0, soft = 0, hurt = 0, wrong = 0, collected = {} }
@@ -524,7 +542,7 @@ local function onDemoDoctor(doctorName)
 	end
 	demo.running = true
 	demo.token = (demo.token or 0) + 1
-	local name = Config.Techniques[demo.tech].name
+	local name = demo.label or Config.Techniques[demo.tech].name
 	Hud.setChip(name .. " · " .. tostring(doctorName) .. " 선생님", Color3.fromRGB(150, 70, 120))
 	Hud.setHint(tostring(doctorName) .. " 선생님 시술 중 · 오른쪽 [어흐~]")
 	Sfx.play("chime", 0.5)
@@ -541,7 +559,7 @@ local function onDemoHealed(doctorName)
 		return
 	end
 	local d = demo
-	local name = Config.Techniques[d.tech].name
+	local name = d.label or Config.Techniques[d.tech].name
 	task.wait(1)
 	if demo ~= d then
 		return
@@ -550,9 +568,88 @@ local function onDemoHealed(doctorName)
 	demoCard(name .. " 끝", tostring(doctorName) .. " 선생님 시술", "“" .. d.data.done .. "”")
 end
 
-local function onDemoBed(i, b, doctorName, waitSec)
+local function showAreas(i, b)
+	hideAreas()
+	state = "demo"
+	deps.setControls(false)
+	Collection.setEnabled(false)
+	setAnimations(false)
+	showVoice(false)
+	local L = Config.bedLayout(i, b)
+	CamCtl.enter(CFrame.lookAt(L.examCameraPos, L.examCameraFocus), 50)
+	Hud.setChip("미용침 침대 · " .. i .. "호점 2층", Color3.fromRGB(150, 70, 120))
+	Hud.setHint("침 맞을 부위 선택")
+	local panel = Instance.new("Frame")
+	panel.Name = "NeedleAreas"
+	panel.AnchorPoint = Vector2.new(0.5, 0.5)
+	panel.Position = UDim2.fromScale(0.5, 0.55)
+	panel.Size = UDim2.fromOffset(4 * 112 + 3 * 12 + 32, 186)
+	panel.BackgroundColor3 = Color3.fromRGB(40, 30, 38)
+	panel.BackgroundTransparency = 0.15
+	panel.ZIndex = 30
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, 18)
+	c.Parent = panel
+	local title = Instance.new("TextLabel")
+	title.Position = UDim2.fromOffset(0, 12)
+	title.Size = UDim2.new(1, 0, 0, 30)
+	title.BackgroundTransparency = 1
+	title.Text = "침 맞을 부위"
+	title.Font = Enum.Font.GothamBold
+	title.TextSize = 24
+	title.TextColor3 = Color3.fromRGB(255, 210, 230)
+	title.ZIndex = 31
+	title.Parent = panel
+	for k, id in ipairs(Config.NEEDLE_AREAS) do
+		local a = Config.NeedleAreas[id]
+		local btn = Instance.new("TextButton")
+		btn.Name = id
+		btn.Position = UDim2.fromOffset(16 + (k - 1) * 124, 54)
+		btn.Size = UDim2.fromOffset(112, 112)
+		btn.BackgroundColor3 = Color3.fromRGB(255, 236, 244)
+		btn.Text = a.icon .. "\n" .. a.name .. (a.prone and "\n엎드림" or "\n바로 누움")
+		btn.Font = Enum.Font.GothamBold
+		btn.TextSize = 20
+		btn.TextColor3 = Color3.fromRGB(110, 50, 80)
+		btn.ZIndex = 31
+		local bc = Instance.new("UICorner")
+		bc.CornerRadius = UDim.new(0, 14)
+		bc.Parent = btn
+		local st = Instance.new("UIStroke")
+		st.Color = Color3.fromRGB(255, 150, 200)
+		st.Thickness = 3
+		st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		st.Parent = btn
+		btn.Parent = panel
+		btn.Activated:Connect(function()
+			if areaPanel ~= panel then
+				return
+			end
+			Sfx.play("tap", 0.6, 1.4)
+			hideAreas()
+			Hud.setHint(a.name .. " · 눕는 중")
+			pcall(function()
+				remotes():WaitForChild("DemoArea"):FireServer(id)
+			end)
+		end)
+	end
+	panel.Parent = Hud.gui()
+	areaPanel = panel
+	-- 시간 지나면 서버가 얼굴로 정함
+	task.spawn(function()
+		local left = Config.NEEDLE_CHOOSE_WAIT
+		while left > 0 and areaPanel == panel do
+			title.Text = "침 맞을 부위 · " .. left
+			task.wait(1)
+			left = left - 1
+		end
+	end)
+end
+
+local function onDemoBed(i, b, doctorName, waitSec, area)
+	hideAreas()
 	local tech = Config.BedTech[b]
-	local data = tech and Config.demoData(tech, player.DisplayName)
+	local data = tech and Config.demoData(tech, player.DisplayName, area)
 	local char = player.Character
 	local method = data and deps.fixMethods[tech]
 	if not data or not char or not method then
@@ -560,7 +657,7 @@ local function onDemoBed(i, b, doctorName, waitSec)
 		return
 	end
 	state = "demo"
-	demo = { i = i, b = b, tech = tech, data = data, method = method }
+	demo = { i = i, b = b, tech = tech, data = data, method = method, label = techLabel(tech, area) }
 	local d = demo
 	deps.setControls(false)
 	Collection.setEnabled(false)
@@ -568,7 +665,7 @@ local function onDemoBed(i, b, doctorName, waitSec)
 	showVoice(true)
 	local L = Config.bedLayout(i, b)
 	CamCtl.enter(CFrame.lookAt(L.examCameraPos, L.examCameraFocus), 50)
-	local name = Config.Techniques[tech].name
+	local name = demo.label
 	Hud.setChip(name .. " 체험 · " .. i .. "호점 2층", Color3.fromRGB(150, 70, 120))
 	me = PatientCtl.fromCharacter(char, data)
 	me:setTheta(0)
@@ -607,12 +704,15 @@ task.spawn(function()
 	end)
 end)
 
-function PatientMode.onNotify(kind, a, b, c, d)
+function PatientMode.onNotify(kind, a, b, c, d, e)
 	if not active then
 		return
 	end
-	if kind == "DemoBed" then
-		task.spawn(onDemoBed, a, b, c, d)
+	if kind == "DemoChoose" then
+		showAreas(a, b)
+		return
+	elseif kind == "DemoBed" then
+		task.spawn(onDemoBed, a, b, c, d, e)
 		return
 	elseif kind == "DemoSelf" then
 		-- 의사가 안 오거나 시술 중에 나감
@@ -654,6 +754,7 @@ function PatientMode.onRespawn()
 	hazardId = nil
 	me = nil
 	waitToken = waitToken + 1
+	hideAreas()
 	if demo and demo.mirror then
 		pcall(demo.mirror.destroy)
 	end
