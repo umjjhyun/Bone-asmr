@@ -58,7 +58,9 @@
 ## 체험 위주로 전환 (2026-12-08 사용자 요청)
 - 타이쿤(돈/업그레이드/보험/가게)은 일단 뺌: `Config.TYCOON = false`. 코드는 남아 있고 true 로 바꾸면 돌아옴
   - false 일 때: 💰/💎 안 줌(payFor 가 0), 가게·보험사 건물 안 지음, 지갑은 계급/XP 만, 침대 2개 + 2층 시술실 처음부터 있음, 모든 시술 계급 제한 없음
-- 2층 시술실 (MapBuilder upstairs): 지붕 위 방 + 한의원 오른쪽 바깥 계단. 침대 3 미용침 / 4 부항 / 5 뜸 (Config.BedTech, bedOffset, FLOOR2=17.1). 손님은 Config.upstairsPath(L.entry) 로 계단을 걸어 올라옴
+- 2층 시술실 (MapBuilder upstairs): 건물 전체 크기(x -30..30, z -40..10, 높이 14). 1층 왼쪽 벽 옆 실내 계단(indoorStairs, 구멍 HOLE x -30..-26 z -28.5..-12, 1층 천장 = floorWithHole). 침대 3 미용침 / 4 부항 / 5 뜸 은 뒤쪽 벽을 따라 (Config.BedTech, bedOffset x -12/4/20 z -30, FLOOR2=17.1). 앞쪽은 대기 공간(의자+탁자). 손님은 Config.upstairsPath(L.entry) 로 실내 계단을 걸어 올라옴
+  - 조명: 2층 램프는 Neon 아님, PointLight 0.4 (빛 번짐 줄임). 벽은 차분한 베이지
+  - 의자: MapBuilder chair() = Seat + [E] 앉기(SitPrompt, 서버에서 seat:Sit). 1층 대기 의자 4 + 2층 9
   - 손님: Config.AcuPatients (번호 101~, Config.patientData, fix = needle/cup/moxa, customersFor). 아픈 곳 찾기 없이 바로 시술, 도감 없음, 끝나면 걸어 나감
   - 미용침 src/client/fix/Needle.lua: 얼굴 경혈(Config.Acupoints) 꾹 → 깊이 게이지 초록에서 떼기. 다 놓으면 침은 돌지 않고 15초(STAY) 그대로 → 하나씩 뽑기
   - 부항 src/client/fix/Cup.lua: 손님 엎드림(data.prone). 등 자리 탭해서 붙이기(쪽) → 4.5초 기다림(어흐~) → 드래그로 훑으면 지나가는 컵마다 뽁, 이어서 떼면 음이 올라감(뾰보뵤보보복), 컵은 물리로 우수수 떨어지며 딸그락

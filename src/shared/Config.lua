@@ -833,23 +833,24 @@ end
 function Config.bedOffset(b)
 	if Config.BedTech[b] then
 		local dy = Config.FLOOR2 - Config.Layout.floorY
-		return Vector3.new(-31 + (b - 3) * 16, dy, -2)
+		return Vector3.new(-28 + (b - 3) * 16, dy, -5)
 	end
 	return Vector3.new(0, 0, ((b or 1) - 1) * 12)
 end
 
--- 2층 가는 길 (한의원 기준): 오른쪽 바깥 계단 → 지붕 → 2층 문
+-- 2층 가는 길 (한의원 기준): 정문 → 왼쪽 실내 계단 (앞에서 뒤로 올라감) → 2층 침대 쪽
 function Config.upstairsPath(clinicIndex)
 	local o = Config.clinicOffset(clinicIndex)
+	local f1 = Config.Layout.floorY
 	local f2 = Config.FLOOR2
 	return {
-		o + Vector3.new(6, 0, 16),
-		o + Vector3.new(35, 0, 13),
-		o + Vector3.new(35, 0, 9),
-		o + Vector3.new(35, f2 - 0.1, -14),
-		o + Vector3.new(30, f2, -14),
-		o + Vector3.new(27, f2, -9),
-		o + Vector3.new(20, f2, -9),
+		o + Vector3.new(0, 0, 16),
+		o + Vector3.new(0, f1, 5),
+		o + Vector3.new(-8, f1, -3),
+		o + Vector3.new(-28, f1, -2.4),
+		o + Vector3.new(-28, f2, -28),
+		o + Vector3.new(-28, f2, -31.5),
+		o + Vector3.new(-22, f2, -24),
 	}
 end
 
