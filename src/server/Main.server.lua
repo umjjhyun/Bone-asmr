@@ -45,6 +45,7 @@ local voiceRemote = remote("RemoteEvent", "Voice") -- 누운 환자의 「어흐
 local demoDone = remote("RemoteEvent", "DemoDone") -- 2층 체험 끝 (환자 플레이어 → 서버)
 local startDemoTreat = remote("RemoteFunction", "StartDemoTreat") -- 의사: 2층에 누운 플레이어 시술 시작
 local demoTreatDone = remote("RemoteFunction", "DemoTreatDone") -- 의사: 시술 끝
+local tutorialDone = remote("RemoteFunction", "TutorialDone") -- 튜토리얼 끝/건너뜀 (역할, 건너뜀?)
 local demoFx = remote("RemoteEvent", "DemoFx") -- 의사 시술 장면 → 누운 플레이어 화면
 local demoArea = remote("RemoteEvent", "DemoArea") -- 미용침 침대: 환자가 고른 부위 (face/neck/back/waist)
 remotes.Parent = ReplicatedStorage
@@ -75,6 +76,7 @@ local function load(player)
 		owned = {}, -- 산 데코 { bed_gold = true }
 		equip = {}, -- 장착 데코 { bed = "bed_gold" }
 		ins = "none", -- 보험
+		tut = {}, -- 튜토리얼 { doctor = "done" | "skip", patient = ... }
 	}
 	if store then
 		local ok, saved = pcall(function()
@@ -105,6 +107,14 @@ local function load(player)
 					local d = Config.DecorById[id]
 					if d and d.slot == slot and (d.gems == 0 or data.owned[id]) then
 						data.equip[slot] = id
+					end
+				end
+			end
+			if type(saved.tut) == "table" then
+				for _, role in ipairs({ "doctor", "patient" }) do
+					local v = saved.tut[role]
+					if v == "done" or v == "skip" then
+						data.tut[role] = v
 					end
 				end
 			end
@@ -174,6 +184,8 @@ local function syncAttrs(player)
 	player:SetAttribute("Gems", data.gems)
 	player:SetAttribute("XP", data.xp)
 	player:SetAttribute("Ins", data.ins)
+	player:SetAttribute("TutDoctor", data.tut.doctor ~= nil)
+	player:SetAttribute("TutPatient", data.tut.patient ~= nil)
 	player:SetAttribute("Upg", HttpService:JSONEncode(data.upg))
 	player:SetAttribute("Owned", HttpService:JSONEncode(data.owned))
 	player:SetAttribute("Equip", HttpService:JSONEncode(data.equip))
@@ -710,7 +722,32 @@ local function leaveBed(player)
 	end
 end
 
+local roleAt = {} -- 역할 고른 시각 (튜토리얼 너무 빨리 끝냈다고 하면 무시)
+tutorialDone.OnServerInvoke = function(player, role, skipped)
+	local data = playerData[player]
+	if not data or (role ~= "doctor" and role ~= "patient") or data.tut[role] then
+		return nil
+	end
+	if player:GetAttribute("Role") ~= role then
+		return nil
+	end
+	if skipped == true then
+		data.tut[role] = "skip"
+		syncAttrs(player)
+		task.spawn(save, player, data)
+		return { skipped = true }
+	end
+	if os.clock() - (roleAt[player] or os.clock()) < 20 then
+		return nil
+	end
+	data.tut[role] = "done"
+	local up = reward(player, 0, Config.TUTORIAL_XP, 0)
+	task.spawn(save, player, data)
+	return { xp = Config.TUTORIAL_XP, rankUp = up }
+end
+
 chooseRole.OnServerInvoke = function(player, role)
+	roleAt[player] = os.clock()
 	if role == "doctor" then
 		local mine = clinicOfDoctor(player)
 		if mine then
@@ -1122,7 +1159,7 @@ voiceRemote.OnServerEvent:Connect(function(player, variant)
 		onBed = true
 	end
 	local now = os.clock()
-	if not onBed or (lastVoice[player] and now - lastVoice[player] < 0.7) then
+	if not onBed or (lastVoice[player] and now - lastVoice[player] < Config.VOICE_COOLDOWN - 0.3) then
 		return
 	end
 	lastVoice[player] = now
@@ -1133,6 +1170,7 @@ end)
 Players.PlayerRemoving:Connect(function(player)
 	lastVoice[player] = nil
 	demoFxCount[player] = nil
+	roleAt[player] = nil
 	demoLeave(player)
 	-- 의사가 시술 중에 나가면 누운 환자는 혼자 체험으로
 	for _, c in ipairs(clinics) do

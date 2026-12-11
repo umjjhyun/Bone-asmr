@@ -24,6 +24,7 @@ local Search = require(script.Parent:WaitForChild("Search"))
 local Sfx = require(script.Parent:WaitForChild("Sfx"))
 local Collection = require(script.Parent:WaitForChild("Collection"))
 local RoleSelect = require(script.Parent:WaitForChild("RoleSelect"))
+local Tutorial = require(script.Parent:WaitForChild("Tutorial"))
 local PatientMode = require(script.Parent:WaitForChild("PatientMode"))
 local InjuryPose = require(script.Parent:WaitForChild("InjuryPose"))
 local Customers = require(script.Parent:WaitForChild("Customers"))
@@ -149,6 +150,7 @@ local function startExam(b)
 	local patient = nil
 	state = "exam"
 	treatingDemo = nil
+	Tutorial.mark("exam")
 	local mat = Customers.mattressOf(myClinic, b)
 	if Config.isUpstairs(b) and mat and (mat:GetAttribute("Player") or 0) ~= 0 then
 		-- 2층 침대에 누운 플레이어 환자
@@ -306,6 +308,8 @@ end
 
 startFix = function(patient)
 	state = "fix"
+	Tutorial.mark("exam")
+	Tutorial.mark("fix")
 	local data = patient.data
 	local method = FixMethods[data.fix] or FixMethods.hold
 	local tech = Config.Techniques[data.fix]
@@ -457,6 +461,7 @@ local function showPlayerResult(patient)
 end
 
 showResult = function(patient)
+	Tutorial.mark("result")
 	state = "result"
 	local data = patient.data
 	Hud.showBubble(nil, data.done, nil)
@@ -808,6 +813,7 @@ local function startDoctor(index)
 	char:PivotTo(CFrame.lookAt(L.spawn + Vector3.new(0, 3, -10), L.spawn + Vector3.new(0, 3, -30)))
 	enterClinic()
 	Hud.fade(0, 0.6)
+	task.spawn(Tutorial.start, "doctor", { clinic = clinicFolder })
 end
 
 Title.run(playerGui, ready, function()
@@ -828,6 +834,7 @@ Title.run(playerGui, ready, function()
 			PatientMode.start()
 			updateWallet()
 			Hud.fade(0, 0.6)
+			task.spawn(Tutorial.start, "patient")
 		end
 	end)
 end)

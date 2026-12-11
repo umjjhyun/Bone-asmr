@@ -13,6 +13,7 @@ local Sfx = require(script.Parent:WaitForChild("Sfx"))
 local Collection = require(script.Parent:WaitForChild("Collection"))
 local Voice = require(script.Parent:WaitForChild("Voice"))
 local InjuryPose = require(script.Parent:WaitForChild("InjuryPose"))
+local Tutorial = require(script.Parent:WaitForChild("Tutorial"))
 local UserInputService = game:GetService("UserInputService")
 
 local PatientMode = {}
@@ -65,9 +66,40 @@ local function showVoice(on)
 		key.TextStrokeTransparency = 0.4
 		key.Visible = UserInputService.KeyboardEnabled
 		key.Parent = voiceButton
+		-- 쿨타임: 버튼 위 어둡게 + 남은 초
+		local cool = Instance.new("TextLabel")
+		cool.Name = "Cooldown"
+		cool.Size = UDim2.fromScale(1, 1)
+		cool.BackgroundColor3 = Color3.fromRGB(40, 30, 26)
+		cool.BackgroundTransparency = 0.35
+		cool.Font = Enum.Font.GothamBold
+		cool.TextSize = 34
+		cool.TextColor3 = Color3.new(1, 1, 1)
+		cool.ZIndex = 21
+		cool.Visible = false
+		local cc = Instance.new("UICorner")
+		cc.CornerRadius = UDim.new(1, 0)
+		cc.Parent = cool
+		cool.Parent = voiceButton
 		voiceButton.Parent = Hud.gui()
+		local function showCool()
+			task.spawn(function()
+				while voiceButton and voiceButton.Parent do
+					local left = Voice.cooldownLeft()
+					if left <= 0 then
+						break
+					end
+					cool.Visible = true
+					cool.Text = tostring(math.ceil(left))
+					task.wait(0.1)
+				end
+				cool.Visible = false
+			end)
+		end
 		local function say()
 			if Voice.say() then
+				Tutorial.mark("voice")
+				showCool()
 				voiceButton.Size = UDim2.fromOffset(92, 92)
 				task.delay(0.12, function()
 					voiceButton.Size = UDim2.fromOffset(104, 104)
@@ -461,6 +493,9 @@ local function techLabel(tech, area)
 end
 
 local function endDemo()
+	if demo and demo.running then
+		Tutorial.mark("demoEnd")
+	end
 	hideAreas()
 	state = "town"
 	me = nil
@@ -657,6 +692,7 @@ local function onDemoBed(i, b, doctorName, waitSec, area)
 		return
 	end
 	state = "demo"
+	Tutorial.mark("demo")
 	demo = { i = i, b = b, tech = tech, data = data, method = method, label = techLabel(tech, area) }
 	local d = demo
 	deps.setControls(false)

@@ -9,7 +9,8 @@ local Sfx = require(script.Parent:WaitForChild("Sfx"))
 
 local Voice = {}
 local player = Players.LocalPlayer
-local last = 0
+local last = -100
+local lastVariant = 0
 
 -- 사람마다 목소리 높이가 조금씩 다름
 local function pitchOf(pl)
@@ -76,14 +77,25 @@ function Voice.bubble(head)
 	end)
 end
 
--- 돌려줌: 실제로 냈으면 true (너무 빨리 연타하면 무시)
+-- 쿨타임 남은 시간 (초)
+function Voice.cooldownLeft()
+	return math.max(0, Config.VOICE_COOLDOWN - (os.clock() - last))
+end
+
+-- 돌려줌: 실제로 냈으면 true (쿨타임 중이면 무시)
 function Voice.say()
 	local now = os.clock()
-	if now - last < 0.75 then
+	if now - last < Config.VOICE_COOLDOWN then
 		return false
 	end
 	last = now
-	local variant = math.random(1, #Config.Sounds.voice)
+	-- 같은 소리 연속으로 안 나게
+	local n = #Config.Sounds.voice
+	local variant = math.random(1, n)
+	if n > 1 and variant == lastVariant then
+		variant = variant % n + 1
+	end
+	lastVariant = variant
 	Sfx.play(Config.Sounds.voice[variant], 1, pitchOf(player))
 	remote():FireServer(variant)
 	local head = player.Character and player.Character:FindFirstChild("Head")

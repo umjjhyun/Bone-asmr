@@ -602,6 +602,8 @@ Config.Layout = {
 Config.MAX_DOCTORS = 3
 Config.CLINIC_COUNT = 3
 Config.TownSpawn = Vector3.new(0, 3, 88) -- 환자가 시작하는 곳 (공원)
+Config.TUTORIAL_XP = 40 -- 튜토리얼 끝 보상 (역할마다 한 번)
+Config.VOICE_COOLDOWN = 3 -- 「어흐~」 버튼 쿨타임 (초)
 Config.NEEDLE_CHOOSE_WAIT = 20 -- 미용침 침대에서 부위 고르는 시간 (지나면 얼굴)
 Config.SELF_TREAT_WAIT = 30 -- 의사가 이 시간 안에 진료를 안 시작하면 원장님(NPC) 안내로 직접 치료
 

@@ -36,14 +36,14 @@ function RoleSelect.run(gui, onChosen)
 	local box = new("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(560, 330),
+		Size = UDim2.fromOffset(560, 392),
 		BackgroundColor3 = Color3.fromRGB(252, 248, 240),
 		ZIndex = 31,
 		Parent = back,
 	}, {
 		Util.corner(20),
 		Util.stroke(Color3.fromRGB(60, 50, 40), 3),
-		new("UISizeConstraint", { MaxSize = Vector2.new(560, 330) }),
+		new("UISizeConstraint", { MaxSize = Vector2.new(560, 392) }),
 		new("UIScale", { Scale = 1 }),
 	})
 	-- 작은 화면이면 줄이기
@@ -59,6 +59,17 @@ function RoleSelect.run(gui, onChosen)
 		Font = FONT,
 		TextSize = 26,
 		TextColor3 = Color3.fromRGB(46, 110, 86),
+		ZIndex = 32,
+		Parent = box,
+	})
+	new("TextLabel", {
+		Position = UDim2.new(0, 0, 0, 50),
+		Size = UDim2.new(1, 0, 0, 20),
+		BackgroundTransparency = 1,
+		Text = "한의원에서 뼈 맞추고 침 놓는 ASMR · 의사도 환자도 가능",
+		Font = FONT_REG,
+		TextSize = 15,
+		TextColor3 = Color3.fromRGB(110, 96, 86),
 		ZIndex = 32,
 		Parent = box,
 	})
@@ -78,8 +89,8 @@ function RoleSelect.run(gui, onChosen)
 	local busy = false
 	local function option(x, icon, title, desc, color, onClick)
 		local b = new("TextButton", {
-			Position = UDim2.new(0, x, 0, 62),
-			Size = UDim2.fromOffset(250, 220),
+			Position = UDim2.new(0, x, 0, 82),
+			Size = UDim2.fromOffset(250, 270),
 			BackgroundColor3 = color,
 			Text = "",
 			AutoButtonColor = true,
@@ -120,6 +131,31 @@ function RoleSelect.run(gui, onChosen)
 			ZIndex = 33,
 			Parent = b,
 		})
+		-- 처음이면 튜토리얼 보상 표시
+		local tutAttr = (title == "의사") and "TutDoctor" or "TutPatient"
+		local ribbon = new("TextLabel", {
+			AnchorPoint = Vector2.new(0.5, 1),
+			Position = UDim2.new(0.5, 0, 1, -10),
+			Size = UDim2.new(1, -24, 0, 28),
+			BackgroundColor3 = Color3.fromRGB(255, 214, 110),
+			Text = "첫 플레이 튜토리얼 · 🎓 XP +" .. Config.TUTORIAL_XP,
+			Font = FONT,
+			TextSize = 14,
+			TextColor3 = Color3.fromRGB(90, 60, 20),
+			Visible = false,
+			ZIndex = 33,
+			Parent = b,
+		}, { Util.corner(10) })
+		task.spawn(function()
+			local pl = game:GetService("Players").LocalPlayer
+			for _ = 1, 40 do
+				if pl:GetAttribute(tutAttr) ~= nil then
+					break
+				end
+				task.wait(0.25)
+			end
+			ribbon.Visible = pl:GetAttribute(tutAttr) == false
+		end)
 		b.Activated:Connect(function()
 			if busy then
 				return
@@ -172,7 +208,7 @@ function RoleSelect.run(gui, onChosen)
 	end
 	setDesc(
 		patientBtn,
-		"마을에 숨은 위험 " .. #Config.Hazards .. "개\n다치면 아무 한의원에서 치료\n누워서 [어흐~] · 다친 방법, 내 뼈소리 수집"
+		"한의원 2층 침대에 누워 침 · 부항 · 뜸 체험\n마을에 숨은 위험 " .. #Config.Hazards .. "개 · 다치면 한의원에서 치료\n누워서 [어흐~] · 내 뼈소리 수집"
 	)
 	-- 의사 자리 수는 계속 갱신
 	task.spawn(function()

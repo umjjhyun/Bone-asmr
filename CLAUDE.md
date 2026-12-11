@@ -73,6 +73,15 @@
 - 누운 환자 플레이어 「어흐~」 버튼(PatientMode, 키 V): src/client/Voice.lua → Remotes.Voice → 다른 사람 화면엔 머리에서 3D 로 + 머리 위 글자. 서버는 침대에 누운 사람만, 0.7초 간격
 - 소리 추가 `tools/render_extra.js`(node 만으로 합성): voice1~3(성대 펄스+포먼트로 만든 어흐), cupon, cupoff1~3, clink, flick, crackle → Config.Sounds
 
+## 처음 온 사람 (2026-12-11 사용자 요청: 맵이 뭐 하는 건지 불친절, 바로 나가는 것 방지)
+- 직업 선택 화면: 한 줄 소개 + 처음이면 카드마다 「첫 플레이 튜토리얼 · 🎓 XP +40」
+- 튜토리얼 src/client/Tutorial.lua: 역할마다 한 번. 왼쪽 패널(지금 할 일 + 진행 바 + 보상) + 목표까지 빛 줄(Beam) + ▼ 거리 표시. 건너뛰기 가능(보상 없음)
+  - 의사 5단계: 표지판 OPEN → 손님 [E] → 아픈 곳 찾기 → 교정 → 2층 계단
+  - 환자 4단계: 2층 계단 → 빈 침대 누워 보기 → [어흐~] → 체험 끝
+  - 단계는 check 함수 또는 Tutorial.mark(exam/fix/result/demo/voice/demoEnd) 로 넘어감 (Main.client, PatientMode 에서 부름)
+  - 서버: data.tut { doctor/patient = "done"|"skip" }, player 속성 TutDoctor/TutPatient, Remotes.TutorialDone(role, skipped) → XP Config.TUTORIAL_XP(=인턴 승급). 역할 고르고 20초 안에 끝났다고 하면 무시
+- 「어흐~」 버튼 쿨타임 Config.VOICE_COOLDOWN = 3초 (버튼 위에 남은 초)
+
 ## 한의원 운영 (TYCOON=true 일 때의 경제 포함, 2026-12)
 - 의사: 배정된 한의원 지붕에 얼굴 프로필(BillboardGui, rbxthumb AvatarHeadShot). 문 옆 표지판 [F] OPEN/CLOSE (clinic 속성 Open)
 - 손님: OPEN 이면 침대마다 1명씩(쌓이지 않음). 서버 Main 의 루프가 Mattress 속성 Customer/Treating 관리, 침대 위 Timer 빌보드에 「다음 손님까지 0m32s」/「⏳ 40s」. 40초(CUSTOMER_WAIT) 안에 진찰 안 하면 화나서 감. 간격 20~35초(LED -30%)
